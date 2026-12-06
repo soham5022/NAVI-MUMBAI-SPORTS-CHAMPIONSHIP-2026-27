@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect width="64" height="64" rx="14" fill="#000000" />
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="#0A0A0A" stroke="#292929" stroke-width="2" />
+  <!-- Dynamic Red Racing X inspired by SPORTXTREME logo -->
+  <path d="M14 14 L32 32 M32 32 L50 50 M50 14 L32 32 M32 32 L14 50" stroke="#FB0102" stroke-width="8" stroke-linecap="square" />
+  <path d="M18 14 L32 28 M32 36 L46 50" stroke="#FF4D4E" stroke-width="3" stroke-linecap="round" />
+  <!-- Silver metallic dot -->
+  <circle cx="32" cy="32" r="3.5" fill="#E2E2E2" />
+</svg>

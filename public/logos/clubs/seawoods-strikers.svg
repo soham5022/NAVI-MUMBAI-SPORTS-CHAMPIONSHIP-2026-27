@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <defs>
+    <radialGradient id="grad-seawoods-strikers" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#25133E"/>
+    </radialGradient>
+  </defs>
+  <!-- Outer Badge -->
+  <circle cx="50" cy="50" r="46" fill="url(#grad-seawoods-strikers)" stroke="#F472B6" stroke-width="3"/>
+  <circle cx="50" cy="50" r="40" fill="none" stroke="#8B5CF6" stroke-width="1.5" stroke-dasharray="4,2"/>
+  <!-- Club Symbol -->
+  <g transform="translate(18, 14) scale(1.1)">
+    <circle cx="32" cy="28" r="14" fill="none" stroke="#8B5CF6" stroke-width="3"/><polygon points="26,28 32,18 38,28 32,24" fill="#F472B6"/>
+  </g>
+  <!-- Club Acronym Banner -->
+  <rect x="22" y="70" width="56" height="18" rx="4" fill="#071426" stroke="#F472B6" stroke-width="1.5"/>
+  <text x="50" y="83" font-family="'Montserrat', sans-serif" font-size="11" font-weight="900" fill="#FFFFFF" text-anchor="middle" letter-spacing="1.5">SSC</text>
+</svg>

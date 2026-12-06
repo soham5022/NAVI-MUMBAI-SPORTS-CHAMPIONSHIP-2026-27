@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <defs>
+    <radialGradient id="grad-koparkhairane-titans" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#1C2630"/>
+    </radialGradient>
+  </defs>
+  <!-- Outer Badge -->
+  <circle cx="50" cy="50" r="46" fill="url(#grad-koparkhairane-titans)" stroke="#94A3B8" stroke-width="3"/>
+  <circle cx="50" cy="50" r="40" fill="none" stroke="#0EA5E9" stroke-width="1.5" stroke-dasharray="4,2"/>
+  <!-- Club Symbol -->
+  <g transform="translate(18, 14) scale(1.1)">
+    <rect x="20" y="16" width="24" height="24" rx="4" fill="#0EA5E9" transform="rotate(45 32 28)"/><text x="32" y="32" font-family="Montserrat" font-size="11" font-weight="900" fill="#FFFFFF" text-anchor="middle">T</text>
+  </g>
+  <!-- Club Acronym Banner -->
+  <rect x="22" y="70" width="56" height="18" rx="4" fill="#071426" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="50" y="83" font-family="'Montserrat', sans-serif" font-size="11" font-weight="900" fill="#FFFFFF" text-anchor="middle" letter-spacing="1.5">KTG</text>
+</svg>

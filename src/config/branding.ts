@@ -1,0 +1,42 @@
+export const BRANDING = {
+  brandName: 'SPORTXTREME EVENTS',
+  tagline: 'THE PLAN BEHIND THE PLAY',
+  colors: {
+    background: '#080808',
+    secondaryBackground: '#101010',
+    surface: '#171717',
+    surfaceElevated: '#202020',
+    border: '#292929',
+    primary: '#FF0000',
+    primaryHover: '#E00000',
+    secondary: '#E2E2E2',
+    textPrimary: '#F5F5F5',
+    textSecondary: '#A1A1AA',
+    success: '#22C55E',
+    warning: '#F59E0B',
+  },
+  typography: {
+    headingFont: "'Barlow Condensed', 'Oswald', sans-serif",
+    bodyFont: "'Inter', sans-serif",
+    scoreFont: "'Rajdhani', monospace",
+  },
+  assets: {
+    logo: '/logos/sportxtreme-events.jpg',
+    organizerLogo: '/logos/asa.webp',
+    championshipLogo: '/logos/championship-logo.svg',
+    favicon: '/favicon.svg',
+  },
+  socials: {
+    twitter: 'https://twitter.com/SportXtremeLive',
+    instagram: 'https://instagram.com/SportXtremeEvents',
+    youtube: 'https://youtube.com/@SportXtremeLive',
+    facebook: 'https://facebook.com/SportXtremeEvents',
+  },
+  contact: {
+    desk: 'SPORTXTREME Operations Hub, ASA Complex, Sector 8A, Airoli, Navi Mumbai - 400708',
+    phone: '+91 22 2779 8800',
+    email: 'championship@sportxtreme.in',
+    mediaEmail: 'media@sportxtreme.in',
+    officialsEmail: 'officials@sportxtreme.in',
+  },
+};

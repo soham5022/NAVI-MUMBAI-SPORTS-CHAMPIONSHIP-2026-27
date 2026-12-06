@@ -1,0 +1,361 @@
+// ============================================================================
+// SPORTXTREME EVENTS — Master Admin: Matches, Brackets, Featured & Umpires
+// ============================================================================
+
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Star, GitBranch, Calendar, XCircle, PlayCircle, PlusCircle } from 'lucide-react';
+import { useChampionshipStore } from '../../../store/useChampionshipStore';
+import { DEMO_SPORTS } from '../../../data/sports';
+import { DEMO_EVENT_CATEGORIES } from '../../../data/events';
+import { DEMO_VENUES } from '../../../data/venues';
+import { DrawMode } from '../../../features/knockout/knockout-engine';
+
+interface AdminMatchesPanelProps {
+  onOpenWizard: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
+  onOpenWizard,
+  onNotify,
+}) => {
+  const matches = useChampionshipStore((s) => s.matches);
+  const officials = useChampionshipStore((s) => s.officials);
+  const generateCategoryBracket = useChampionshipStore((s) => s.generateCategoryBracket);
+  const toggleMatchFeatured = useChampionshipStore((s) => s.toggleMatchFeatured);
+  const assignOfficialToMatch = useChampionshipStore((s) => s.assignOfficialToMatch);
+  const rescheduleMatch = useChampionshipStore((s) => s.rescheduleMatch);
+  const cancelMatch = useChampionshipStore((s) => s.cancelMatch);
+
+  // Bracket Generator State
+  const [brkSportId, setBrkSportId] = useState('badminton');
+  const [brkCategoryId, setBrkCategoryId] = useState('cat-badm-01');
+  const [brkDrawMode, setBrkDrawMode] = useState<DrawMode>('seeded');
+  const [brkCount, setBrkCount] = useState(8);
+
+  // Filter State
+  const [sportFilter, setSportFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  // Reschedule Modal Row State
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null);
+  const [newTime, setNewTime] = useState('2026-12-12T10:30');
+  const [newVenue, setNewVenue] = useState(DEMO_VENUES[0]?.id || 'venue-asa-airoli');
+  const [newCourt, setNewCourt] = useState('Court 1');
+
+  const activeOfficials = officials.filter((o) => o.isActive !== false && o.role !== 'super_admin');
+  const bracketCats = DEMO_EVENT_CATEGORIES.filter((c) => c.sportId === brkSportId);
+
+  const filteredMatches = matches.filter((m) => {
+    const sportOk = sportFilter === 'all' || m.sportId === sportFilter;
+    const statusOk =
+      statusFilter === 'all' ||
+      (statusFilter === 'featured' ? Boolean(m.isFeatured) : m.status === statusFilter);
+    return sportOk && statusOk;
+  });
+
+  const handleGenerateDraw = () => {
+    generateCategoryBracket({
+      sportId: brkSportId,
+      categoryId: brkCategoryId,
+      participantCount: brkCount,
+      drawMode: brkDrawMode,
+    });
+    const catName =
+      DEMO_EVENT_CATEGORIES.find((c) => c.id === brkCategoryId)?.name || brkCategoryId;
+    onNotify(`Generated ${brkDrawMode.toUpperCase()} knockout bracket for ${catName}.`);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-condensed font-black uppercase text-white">
+            Match Operations, Knockout Brackets &amp; Featured Live Showcase
+          </h2>
+          <p className="text-xs text-[#A1A1AA]">
+            Generate category knockout draws, assign umpires, highlight Featured Live Matches, reschedule times, or cancel fixtures.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenWizard}
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#FF0000] hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider"
+        >
+          <PlusCircle className="w-4 h-4" />
+          New Match
+        </button>
+      </div>
+
+      {/* Category Knockout Generator */}
+      <div className="bg-[#0F0F0F] border border-[#292929] p-5 space-y-3">
+        <div className="flex items-center gap-2 text-sm font-black uppercase text-white">
+          <GitBranch className="w-4 h-4 text-[#FF0000]" />
+          <span>Generate Category Knockout Bracket</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <select
+            value={brkSportId}
+            onChange={(e) => {
+              setBrkSportId(e.target.value);
+              const first = DEMO_EVENT_CATEGORIES.find((c) => c.sportId === e.target.value);
+              setBrkCategoryId(first?.id || '');
+            }}
+            className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+          >
+            {DEMO_SPORTS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={brkCategoryId}
+            onChange={(e) => setBrkCategoryId(e.target.value)}
+            className="lg:col-span-2 bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+          >
+            {bracketCats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={brkDrawMode}
+            onChange={(e) => setBrkDrawMode(e.target.value as DrawMode)}
+            className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+          >
+            <option value="seeded">Seeded Draw</option>
+            <option value="random">Random Draw</option>
+            <option value="manual">Manual Slot Draw</option>
+          </select>
+
+          <div className="flex gap-2">
+            <select
+              value={brkCount}
+              onChange={(e) => setBrkCount(Number(e.target.value))}
+              className="bg-[#080808] border border-[#303030] px-2 py-2 text-white"
+            >
+              <option value={4}>4 Teams/Players</option>
+              <option value={8}>8 Teams/Players</option>
+              <option value={16}>16 Teams/Players</option>
+            </select>
+            <button
+              type="button"
+              onClick={handleGenerateDraw}
+              className="flex-1 bg-[#FF0000] hover:bg-red-700 text-white font-black uppercase px-3 py-2"
+            >
+              Generate
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap gap-3 text-xs">
+        <select
+          value={sportFilter}
+          onChange={(e) => setSportFilter(e.target.value)}
+          className="bg-[#0F0F0F] border border-[#2F2F2F] px-3 py-2 text-white"
+        >
+          <option value="all">All Sports ({matches.length})</option>
+          {DEMO_SPORTS.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="bg-[#0F0F0F] border border-[#2F2F2F] px-3 py-2 text-white"
+        >
+          <option value="all">All Statuses</option>
+          <option value="live">Live Only</option>
+          <option value="featured">Featured Only</option>
+          <option value="upcoming">Upcoming</option>
+          <option value="scheduled">Scheduled</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
+
+      {/* Reschedule Quick Box */}
+      {rescheduleId && (
+        <div className="bg-[#121212] border border-[#FF0000]/50 p-4 space-y-3 text-xs">
+          <div className="font-black uppercase text-white">Reschedule Match {rescheduleId}</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="datetime-local"
+              value={newTime}
+              onChange={(e) => setNewTime(e.target.value)}
+              className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+            />
+            <select
+              value={newVenue}
+              onChange={(e) => setNewVenue(e.target.value)}
+              className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+            >
+              {DEMO_VENUES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={newCourt}
+              onChange={(e) => setNewCourt(e.target.value)}
+              placeholder="Court / Pitch"
+              className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                rescheduleMatch(rescheduleId, newTime, newVenue, newCourt);
+                onNotify(`Rescheduled match ${rescheduleId}.`);
+                setRescheduleId(null);
+              }}
+              className="px-4 py-2 bg-[#FF0000] text-white font-bold uppercase"
+            >
+              Confirm Reschedule
+            </button>
+            <button
+              type="button"
+              onClick={() => setRescheduleId(null)}
+              className="px-4 py-2 bg-[#1D1D1D] text-[#A1A1AA] font-bold uppercase"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Matches Operations Table */}
+      <div className="bg-[#0F0F0F] border border-[#292929] overflow-x-auto">
+        <table className="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr className="border-b border-[#242424] text-[#71717A] font-mono uppercase bg-[#0B0B0B]">
+              <th className="py-3 px-4">Match</th>
+              <th className="py-3 px-3">Competitors</th>
+              <th className="py-3 px-3">Featured</th>
+              <th className="py-3 px-3">Assigned Umpire</th>
+              <th className="py-3 px-3">Status</th>
+              <th className="py-3 px-4 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#1C1C1C]">
+            {filteredMatches.slice(0, 60).map((match) => {
+              const catName =
+                DEMO_EVENT_CATEGORIES.find((c) => c.id === match.categoryId)?.name ||
+                match.categoryId;
+
+              return (
+                <tr key={match.id} className="hover:bg-[#141414]">
+                  <td className="py-3 px-4">
+                    <div className="font-mono font-bold text-white">{match.matchNumber}</div>
+                    <div className="text-[11px] text-[#FF0000] uppercase">{match.sportId}</div>
+                    <div className="text-[11px] text-[#71717A]">{catName}</div>
+                  </td>
+                  <td className="py-3 px-3">
+                    <div className="font-bold text-white">
+                      {match.participant1.name} vs {match.participant2.name}
+                    </div>
+                    <div className="text-[11px] text-[#A1A1AA]">
+                      {match.round} • {match.courtCourtNumber || match.venueId}
+                    </div>
+                  </td>
+                  <td className="py-3 px-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleMatchFeatured(match.id);
+                        onNotify(`Updated featured display for ${match.matchNumber}.`);
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 border text-[11px] font-mono font-bold uppercase ${
+                        match.isFeatured
+                          ? 'bg-amber-950/60 border-amber-500 text-amber-300'
+                          : 'bg-[#191919] border-[#303030] text-[#71717A]'
+                      }`}
+                    >
+                      <Star className="w-3 h-3" />
+                      {match.isFeatured ? 'Featured' : 'Standard'}
+                    </button>
+                  </td>
+                  <td className="py-3 px-3">
+                    <select
+                      aria-label={`Assign umpire for ${match.matchNumber}`}
+                      value={match.assignedOfficialId}
+                      onChange={(e) => {
+                        assignOfficialToMatch(match.id, e.target.value);
+                        onNotify(`Assigned official for ${match.matchNumber}.`);
+                      }}
+                      className="bg-[#080808] border border-[#303030] px-2 py-1 text-white max-w-[180px]"
+                    >
+                      {activeOfficials.map((off) => (
+                        <option key={off.id} value={off.id}>
+                          {off.name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="py-3 px-3">
+                    <span
+                      className={`px-2 py-0.5 text-[10px] font-mono uppercase font-bold ${
+                        match.status === 'live'
+                          ? 'bg-[#FF0000] text-white'
+                          : match.status === 'completed' || match.status === 'walkover'
+                          ? 'bg-green-950 text-green-300 border border-green-800'
+                          : match.status === 'cancelled'
+                          ? 'bg-red-950 text-red-300 border border-red-800'
+                          : 'bg-[#1F1F1F] text-[#E2E2E2]'
+                      }`}
+                    >
+                      {match.status}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                    <Link
+                      to={`/officials/matches/${match.id}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1B1B1B] hover:bg-[#262626] border border-[#333333] text-white"
+                    >
+                      <PlayCircle className="w-3 h-3 text-[#FF0000]" />
+                      Open
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setRescheduleId(match.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1B1B1B] hover:bg-[#262626] border border-[#333333] text-[#E2E2E2]"
+                    >
+                      <Calendar className="w-3 h-3" />
+                      Schedule
+                    </button>
+                    {match.status !== 'completed' && match.status !== 'cancelled' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          cancelMatch(match.id, 'Cancelled by Master Admin');
+                          onNotify(`Match ${match.matchNumber} cancelled.`);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-800 text-red-200"
+                      >
+                        <XCircle className="w-3 h-3" />
+                        Cancel
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
