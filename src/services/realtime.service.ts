@@ -113,6 +113,9 @@ export class RealtimeService {
                   id: newMatch.id,
                   status: newMatch.status,
                   isFeatured: newMatch.is_featured,
+                  featuredRank: newMatch.featured_rank ?? null,
+                  featuredAt: newMatch.featured_at ?? null,
+                  featuredBy: newMatch.featured_by ?? null,
                   scheduledTime: newMatch.scheduled_start || undefined,
                   venueId: newMatch.venue_id || undefined,
                   courtCourtNumber: newMatch.court_number || undefined,
@@ -208,7 +211,7 @@ export class RealtimeService {
       const [{ data: matchRows, error: mErr }, { data: scoreRows, error: sErr }] = await Promise.all([
         supabase
           .from('matches')
-          .select('id, status, is_featured, scheduled_start, venue_id, court_number, winner_participant_id, result_type, cancellation_reason, version')
+          .select('id, status, is_featured, featured_rank, featured_at, featured_by, scheduled_start, venue_id, court_number, winner_participant_id, result_type, cancellation_reason, version')
           .eq('is_published', true),
         supabase.from('match_scores').select('match_id, score_state, score_version'),
       ]);
@@ -224,6 +227,9 @@ export class RealtimeService {
           id: row.id,
           status: row.status,
           isFeatured: row.is_featured,
+          featuredRank: row.featured_rank ?? null,
+          featuredAt: row.featured_at ?? null,
+          featuredBy: row.featured_by ?? null,
           scheduledTime: row.scheduled_start || undefined,
           venueId: row.venue_id || undefined,
           courtCourtNumber: row.court_number || undefined,

@@ -119,18 +119,11 @@ export const OfficialsLoginModal: React.FC<OfficialsLoginModalProps> = ({
 
           <div className="flex items-center gap-2">
             <Link
-              to="/demo-control"
-              onClick={onClose}
-              className="px-3 py-2 rounded text-xs font-mono text-[#A1A1AA] hover:text-white bg-[#1C1C1C] border border-[#292929] transition-colors"
-            >
-              Demo Controller
-            </Link>
-            <Link
-              to="/officials/scoring"
+              to="/officials"
               onClick={onClose}
               className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-white bg-primary hover:bg-[#E00000] px-4 py-2 rounded-lg transition-colors shadow-lg"
             >
-              <span>Launch Scoring Console</span>
+              <span>Officials Login</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

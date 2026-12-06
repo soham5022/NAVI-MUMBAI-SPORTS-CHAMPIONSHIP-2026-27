@@ -49,6 +49,9 @@ export interface DatabaseMatch {
   winner_participant_id?: string;
   is_published: boolean;
   is_featured?: boolean;
+  featured_rank?: number | null;
+  featured_at?: string | null;
+  featured_by?: string | null;
   is_demo?: boolean;
   bracket_node_id?: string;
   next_match_id?: string;

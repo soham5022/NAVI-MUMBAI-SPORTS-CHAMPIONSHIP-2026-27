@@ -63,7 +63,7 @@ const AppShell: React.FC = () => {
   return (
     <div className="flex flex-col min-h-screen bg-[#080808] text-[#F5F5F5] selection:bg-[#FF0000] selection:text-white">
       {!isLanding && <AnnouncementBar />}
-      {!isLanding && <Navbar />}
+      <Navbar />
       {!isLanding && (connStatus === 'offline' || connStatus === 'reconnecting' || connStatus === 'error') && (
         <div className="bg-amber-950/90 border-b border-amber-600/60 text-amber-200 px-4 py-2 text-xs font-mono flex items-center justify-center gap-2">
           {connStatus === 'reconnecting' ? (

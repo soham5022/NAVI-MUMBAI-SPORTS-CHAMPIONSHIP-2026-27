@@ -184,9 +184,15 @@ interface ChampionshipStoreState {
   // Selectors
   getMatch: (matchId: string) => Match | undefined;
   getClubMedalSummary: () => ClubMedalSummary[];
+  getOrderedFeaturedMatches: () => Match[];
 
-  // Phase 3 Tournament Operations, Admin & Selective Realtime Sync
+  // Phase 3 Tournament Operations, Admin Featured Priority & Selective Realtime Sync
   toggleMatchFeatured: (matchId: string, actor?: string) => void;
+  featureMatch: (matchId: string, actor?: string) => { ok: boolean; message: string };
+  removeFeaturedMatch: (matchId: string, actor?: string) => void;
+  setPrimaryFeaturedMatch: (matchId: string, actor?: string) => { ok: boolean; message: string };
+  moveFeaturedMatch: (matchId: string, direction: 'up' | 'down', actor?: string) => void;
+  setMaxFeaturedMatches: (limit: number, actor?: string) => void;
   rescheduleMatch: (
     matchId: string,
     scheduledTime: string,
@@ -281,7 +287,44 @@ function buildDefaultSettings(): ChampionshipSettings {
     managementName: CHAMPIONSHIP_CONFIG.management.name,
     maxCategoriesPerSport: CHAMPIONSHIP_CONFIG.maxCategoriesPerSport,
     tournamentFormat: CHAMPIONSHIP_CONFIG.tournamentFormat || 'Knockout',
+    maxFeaturedMatches: 3,
   };
+}
+
+/**
+ * Keeps featured_rank strictly dense (1..maxLimit) among active live featured matches,
+ * strips featured status from non-live/completed matches, and never auto-invents replacements.
+ */
+function normalizeFeaturedMatches(matches: Match[], maxLimit: number): Match[] {
+  const safeLimit = Math.max(1, Math.min(10, maxLimit || 3));
+  const eligible = matches
+    .filter((m) => m.status === 'live' && (m.featuredRank != null || m.isFeatured))
+    .sort((a, b) => (a.featuredRank ?? 99) - (b.featuredRank ?? 99))
+    .slice(0, safeLimit);
+
+  const rankById = new Map<string, number>();
+  eligible.forEach((m, index) => {
+    rankById.set(m.id, index + 1);
+  });
+
+  return matches.map((m) => {
+    const rank = rankById.get(m.id);
+    if (rank != null) {
+      return {
+        ...m,
+        isFeatured: true,
+        featuredRank: rank,
+      };
+    }
+    if (m.isFeatured || m.featuredRank != null) {
+      return {
+        ...m,
+        isFeatured: false,
+        featuredRank: null,
+      };
+    }
+    return m;
+  });
 }
 
 function buildSeedState(): PersistedPhase2State {
@@ -769,10 +812,17 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
               ...m.score,
               summaryText: finalSummary,
             },
+            isFeatured: false,
+            featuredRank: null,
             scoreHistory: [updateRecord, ...m.scoreHistory],
             lastUpdated: 'Completed just now',
           };
         });
+
+        updatedMatches = normalizeFeaturedMatches(
+          updatedMatches,
+          state.championshipSettings.maxFeaturedMatches || 3
+        );
 
         let updatedBrackets = state.brackets;
         const catBracket = state.brackets[target.categoryId];
@@ -830,6 +880,8 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
                 resultType: 'draw' as MatchResultType,
                 winnerId: undefined,
                 requiresTieBreakApproval: true,
+                isFeatured: false,
+                featuredRank: null,
                 score: { ...m.score, summaryText: summary },
                 scoreHistory: [updateRecord, ...m.scoreHistory],
                 lastUpdated: 'Tie-break approval pending',
@@ -1364,8 +1416,17 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
       return summaries;
     },
 
+    getOrderedFeaturedMatches: () => {
+      const state = get();
+      const limit = state.championshipSettings.maxFeaturedMatches || 3;
+      return state.matches
+        .filter((m) => m.status === 'live' && (m.featuredRank != null || m.isFeatured))
+        .sort((a, b) => (a.featuredRank ?? 99) - (b.featuredRank ?? 99))
+        .slice(0, limit);
+    },
+
     // ------------------------------------------------------------------------
-    // Phase 3 Tournament Operations & Master Admin Actions
+    // Phase 3 Tournament Operations & Master Admin Featured Controls
     // ------------------------------------------------------------------------
 
     appendAuditLog: (entry) => {
@@ -1377,25 +1438,216 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
     },
 
     toggleMatchFeatured: (matchId, actor = 'Master Admin') => {
+      const target = get().matches.find((m) => m.id === matchId);
+      if (!target) return;
+      if (target.isFeatured || target.featuredRank != null) {
+        get().removeFeaturedMatch(matchId, actor);
+      } else {
+        get().featureMatch(matchId, actor);
+      }
+    },
+
+    featureMatch: (matchId, actor = 'Master Admin') => {
+      const state = get();
+      const target = state.matches.find((m) => m.id === matchId);
+      if (!target) return { ok: false, message: 'Match not found.' };
+      if (target.status !== 'live') {
+        return { ok: false, message: 'Only ongoing live matches can be featured.' };
+      }
+
+      const maxLimit = state.championshipSettings.maxFeaturedMatches || 3;
+      const currentFeatured = state.matches
+        .filter((m) => m.status === 'live' && (m.featuredRank != null || m.isFeatured))
+        .sort((a, b) => (a.featuredRank ?? 99) - (b.featuredRank ?? 99));
+
+      if (currentFeatured.some((m) => m.id === matchId)) {
+        return { ok: true, message: 'Match is already featured.' };
+      }
+
+      if (currentFeatured.length >= maxLimit) {
+        return {
+          ok: false,
+          message: `Maximum ${maxLimit} featured matches active. Remove one or use Set as Primary to replace.`,
+        };
+      }
+
+      const nextRank = currentFeatured.length + 1;
+      const nowIso = new Date().toISOString();
+      const updatedMatches = normalizeFeaturedMatches(
+        state.matches.map((m) =>
+          m.id === matchId
+            ? {
+                ...m,
+                isFeatured: true,
+                featuredRank: nextRank,
+                featuredAt: nowIso,
+                featuredBy: actor,
+                lastUpdated: 'Featured just now',
+              }
+            : m
+        ),
+        maxLimit
+      );
+
+      const nextLogs = prependAuditEntry(state.auditLogs, {
+        actor,
+        action: 'feature_match',
+        entityType: 'match',
+        entityId: matchId,
+        summary: `Featured ${target.matchNumber} at Priority ${nextRank}.`,
+      });
+
+      broadcastAll({ matches: updatedMatches, auditLogs: nextLogs });
+      set({ matches: updatedMatches, auditLogs: nextLogs });
+      return { ok: true, message: `${target.matchNumber} featured at Priority ${nextRank}.` };
+    },
+
+    removeFeaturedMatch: (matchId, actor = 'Master Admin') => {
       set((state) => {
-        let nextFlag = false;
-        let matchCode = matchId;
-        const updatedMatches = state.matches.map((m) => {
-          if (m.id !== matchId) return m;
-          nextFlag = !Boolean(m.isFeatured);
-          matchCode = m.matchNumber;
-          return { ...m, isFeatured: nextFlag, lastUpdated: 'Just now' };
-        });
+        const target = state.matches.find((m) => m.id === matchId);
+        const maxLimit = state.championshipSettings.maxFeaturedMatches || 3;
+        const updatedMatches = normalizeFeaturedMatches(
+          state.matches.map((m) =>
+            m.id === matchId
+              ? {
+                  ...m,
+                  isFeatured: false,
+                  featuredRank: null,
+                  lastUpdated: 'Moved to live feed',
+                }
+              : m
+          ),
+          maxLimit
+        );
+
         const nextLogs = prependAuditEntry(state.auditLogs, {
           actor,
-          action: 'toggle_featured_match',
+          action: 'remove_featured_match',
           entityType: 'match',
           entityId: matchId,
-          summary: `${nextFlag ? 'Featured' : 'Unfeatured'} match ${matchCode} on Live Broadcast banner.`,
+          summary: `Removed ${target?.matchNumber || matchId} from Featured Live Matches.`,
         });
 
         broadcastAll({ matches: updatedMatches, auditLogs: nextLogs });
         return { matches: updatedMatches, auditLogs: nextLogs };
+      });
+    },
+
+    setPrimaryFeaturedMatch: (matchId, actor = 'Master Admin') => {
+      const state = get();
+      const target = state.matches.find((m) => m.id === matchId);
+      if (!target) return { ok: false, message: 'Match not found.' };
+      if (target.status !== 'live') {
+        return { ok: false, message: 'Only active live matches can be promoted to Priority 1.' };
+      }
+
+      const maxLimit = state.championshipSettings.maxFeaturedMatches || 3;
+      const nowIso = new Date().toISOString();
+      const others = state.matches
+        .filter(
+          (m) =>
+            m.id !== matchId &&
+            m.status === 'live' &&
+            (m.featuredRank != null || m.isFeatured)
+        )
+        .sort((a, b) => (a.featuredRank ?? 99) - (b.featuredRank ?? 99));
+
+      const orderedIds = [matchId, ...others.map((m) => m.id)].slice(0, maxLimit);
+      const rankMap = new Map(orderedIds.map((id, idx) => [id, idx + 1]));
+
+      const updatedMatches = state.matches.map((m) => {
+        const rank = rankMap.get(m.id);
+        if (rank != null) {
+          return {
+            ...m,
+            isFeatured: true,
+            featuredRank: rank,
+            featuredAt: m.id === matchId ? nowIso : m.featuredAt,
+            featuredBy: m.id === matchId ? actor : m.featuredBy,
+            lastUpdated: m.id === matchId ? 'Set as Primary Featured' : m.lastUpdated,
+          };
+        }
+        return m.isFeatured || m.featuredRank != null
+          ? { ...m, isFeatured: false, featuredRank: null }
+          : m;
+      });
+
+      const nextLogs = prependAuditEntry(state.auditLogs, {
+        actor,
+        action: 'set_primary_featured_match',
+        entityType: 'match',
+        entityId: matchId,
+        summary: `Promoted ${target.matchNumber} to Primary Featured Match (Priority 1).`,
+      });
+
+      broadcastAll({ matches: updatedMatches, auditLogs: nextLogs });
+      set({ matches: updatedMatches, auditLogs: nextLogs });
+      return { ok: true, message: `${target.matchNumber} is now Primary Featured Match (Priority 1).` };
+    },
+
+    moveFeaturedMatch: (matchId, direction, actor = 'Master Admin') => {
+      set((state) => {
+        const maxLimit = state.championshipSettings.maxFeaturedMatches || 3;
+        const featured = state.matches
+          .filter((m) => m.status === 'live' && (m.featuredRank != null || m.isFeatured))
+          .sort((a, b) => (a.featuredRank ?? 99) - (b.featuredRank ?? 99))
+          .slice(0, maxLimit);
+
+        const idx = featured.findIndex((m) => m.id === matchId);
+        if (idx === -1) return {};
+        const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (swapIdx < 0 || swapIdx >= featured.length) return {};
+
+        const reordered = [...featured];
+        const tmp = reordered[idx];
+        reordered[idx] = reordered[swapIdx];
+        reordered[swapIdx] = tmp;
+
+        const rankMap = new Map(reordered.map((m, i) => [m.id, i + 1]));
+        const updatedMatches = state.matches.map((m) => {
+          const rank = rankMap.get(m.id);
+          return rank != null ? { ...m, isFeatured: true, featuredRank: rank } : m;
+        });
+
+        const nextLogs = prependAuditEntry(state.auditLogs, {
+          actor,
+          action: 'reorder_featured_matches',
+          entityType: 'match',
+          entityId: matchId,
+          summary: `Moved ${featured[idx].matchNumber} ${direction} to Priority ${swapIdx + 1}.`,
+        });
+
+        broadcastAll({ matches: updatedMatches, auditLogs: nextLogs });
+        return { matches: updatedMatches, auditLogs: nextLogs };
+      });
+    },
+
+    setMaxFeaturedMatches: (limit, actor = 'Master Admin') => {
+      set((state) => {
+        const safeLimit = Math.max(1, Math.min(10, Math.round(limit)));
+        const nextSettings = {
+          ...state.championshipSettings,
+          maxFeaturedMatches: safeLimit,
+        };
+        const updatedMatches = normalizeFeaturedMatches(state.matches, safeLimit);
+        const nextLogs = prependAuditEntry(state.auditLogs, {
+          actor,
+          action: 'update_featured_limit',
+          entityType: 'settings',
+          entityId: 'maxFeaturedMatches',
+          summary: `Updated max featured live matches limit to ${safeLimit}.`,
+        });
+
+        broadcastAll({
+          matches: updatedMatches,
+          championshipSettings: nextSettings,
+          auditLogs: nextLogs,
+        });
+        return {
+          matches: updatedMatches,
+          championshipSettings: nextSettings,
+          auditLogs: nextLogs,
+        };
       });
     },
 
@@ -1429,19 +1681,24 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
 
     cancelMatch: (matchId, reason, actor = 'Master Admin') => {
       set((state) => {
-        const updatedMatches = state.matches.map((m) => {
-          if (m.id !== matchId) return m;
-          return {
-            ...m,
-            status: 'cancelled' as MatchStatus,
-            cancellationReason: reason || 'Cancelled by Master Admin',
-            score: {
-              ...m.score,
-              summaryText: `CANCELLED: ${reason || 'Cancelled by Master Admin'}`,
-            },
-            lastUpdated: 'Cancelled just now',
-          };
-        });
+        const updatedMatches = normalizeFeaturedMatches(
+          state.matches.map((m) => {
+            if (m.id !== matchId) return m;
+            return {
+              ...m,
+              status: 'cancelled' as MatchStatus,
+              isFeatured: false,
+              featuredRank: null,
+              cancellationReason: reason || 'Cancelled by Master Admin',
+              score: {
+                ...m.score,
+                summaryText: `CANCELLED: ${reason || 'Cancelled by Master Admin'}`,
+              },
+              lastUpdated: 'Cancelled just now',
+            };
+          }),
+          state.championshipSettings.maxFeaturedMatches || 3
+        );
         const nextLogs = prependAuditEntry(state.auditLogs, {
           actor,
           action: 'cancel_match',

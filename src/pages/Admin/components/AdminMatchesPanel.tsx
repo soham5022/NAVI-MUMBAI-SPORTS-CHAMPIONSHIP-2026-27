@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Star, GitBranch, Calendar, XCircle, PlayCircle, PlusCircle } from 'lucide-react';
 import { useChampionshipStore } from '../../../store/useChampionshipStore';
+import { FeaturedService } from '../../../services/featured.service';
 import { DEMO_SPORTS } from '../../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../../data/events';
 import { DEMO_VENUES } from '../../../data/venues';
@@ -23,7 +24,6 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
   const matches = useChampionshipStore((s) => s.matches);
   const officials = useChampionshipStore((s) => s.officials);
   const generateCategoryBracket = useChampionshipStore((s) => s.generateCategoryBracket);
-  const toggleMatchFeatured = useChampionshipStore((s) => s.toggleMatchFeatured);
   const assignOfficialToMatch = useChampionshipStore((s) => s.assignOfficialToMatch);
   const rescheduleMatch = useChampionshipStore((s) => s.rescheduleMatch);
   const cancelMatch = useChampionshipStore((s) => s.cancelMatch);
@@ -272,21 +272,34 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
                     </div>
                   </td>
                   <td className="py-3 px-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toggleMatchFeatured(match.id);
-                        onNotify(`Updated featured display for ${match.matchNumber}.`);
-                      }}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 border text-[11px] font-mono font-bold uppercase ${
-                        match.isFeatured
-                          ? 'bg-amber-950/60 border-amber-500 text-amber-300'
-                          : 'bg-[#191919] border-[#303030] text-[#71717A]'
-                      }`}
-                    >
-                      <Star className="w-3 h-3" />
-                      {match.isFeatured ? 'Featured' : 'Standard'}
-                    </button>
+                    {match.status === 'live' ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            if (match.isFeatured || match.featuredRank != null) {
+                              await FeaturedService.removeFeaturedMatch(match.id);
+                              onNotify(`Removed ${match.matchNumber} from Featured.`);
+                            } else {
+                              const res = await FeaturedService.featureMatch(match.id);
+                              onNotify(res.message);
+                            }
+                          } catch (err: any) {
+                            onNotify(err?.message || 'Unable to update featured status.');
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 border text-[11px] font-mono font-bold uppercase ${
+                          match.isFeatured
+                            ? 'bg-amber-950/60 border-amber-500 text-amber-300'
+                            : 'bg-[#191919] border-[#303030] text-[#71717A]'
+                        }`}
+                      >
+                        <Star className="w-3 h-3" />
+                        {match.isFeatured ? `Priority ${match.featuredRank ?? ''}` : 'Feature'}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-mono text-[#52525B]">—</span>
+                    )}
                   </td>
                   <td className="py-3 px-3">
                     <select

@@ -275,6 +275,9 @@ export interface Match {
   assignedOfficialId: string;
   lastUpdated: string;
   isFeatured?: boolean;
+  featuredRank?: number | null;
+  featuredAt?: string | null;
+  featuredBy?: string | null;
   isDemo?: boolean;
   bracketNodeId?: string;
   bracketSlotNumber?: number;
@@ -310,6 +313,7 @@ export interface ChampionshipSettings {
   managementName: string;
   maxCategoriesPerSport: number;
   tournamentFormat: string;
+  maxFeaturedMatches: number;
 }
 
 export interface Announcement {

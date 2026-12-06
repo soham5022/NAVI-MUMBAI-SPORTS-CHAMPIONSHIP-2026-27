@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { AuthService, DEMO_OFFICIALS, OfficialUser } from '../../services/auth.service';
+import { FeaturedService } from '../../services/featured.service';
 import { BRANDING } from '../../config/branding';
 import { isLiveMode } from '../../config/app-mode';
 import { DEMO_SPORTS } from '../../data/sports';
@@ -30,6 +31,7 @@ import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { DEMO_CLUBS } from '../../data/clubs';
 import { DEMO_VENUES } from '../../data/venues';
 import { ScoringEngine } from '../../features/scoring/engine/scoring-engine';
+import { AdminFeaturedPanel } from './components/AdminFeaturedPanel';
 import { AdminMatchesPanel } from './components/AdminMatchesPanel';
 import { AdminSportsPanel } from './components/AdminSportsPanel';
 import { AdminPlayersPanel } from './components/AdminPlayersPanel';
@@ -39,6 +41,7 @@ import { AdminSettingsPanel } from './components/AdminSettingsPanel';
 
 type AdminTab =
   | 'overview'
+  | 'featured'
   | 'matches'
   | 'sports'
   | 'participants'
@@ -54,7 +57,6 @@ export const AdminDashboard: React.FC = () => {
   const auditLogs = useChampionshipStore((s) => s.auditLogs);
   const settings = useChampionshipStore((s) => s.championshipSettings);
   const addMatch = useChampionshipStore((s) => s.addMatch);
-  const toggleMatchFeatured = useChampionshipStore((s) => s.toggleMatchFeatured);
   const assignOfficialToMatch = useChampionshipStore((s) => s.assignOfficialToMatch);
 
   const [currentUser, setCurrentUser] = useState<OfficialUser | null>(() =>
@@ -76,7 +78,7 @@ export const AdminDashboard: React.FC = () => {
   const [wizP2Name, setWizP2Name] = useState('');
   const [wizP2Club, setWizP2Club] = useState('nmsa');
   const [wizOfficialId, setWizOfficialId] = useState('off-1');
-  const [wizFeatured, setWizFeatured] = useState(true);
+  const [wizFeatured, setWizFeatured] = useState(false);
   const [wizardSuccess, setWizardSuccess] = useState(false);
 
   useEffect(() => {
@@ -184,7 +186,8 @@ export const AdminDashboard: React.FC = () => {
       courtCourtNumber: wizCourt,
       scheduledTime: wizDate,
       status: 'upcoming',
-      isFeatured: wizFeatured,
+      isFeatured: false,
+      featuredRank: null,
       assignedOfficialId: wizOfficialId,
       participant1: {
         id: p1Id,
@@ -362,9 +365,10 @@ export const AdminDashboard: React.FC = () => {
             <nav className="bg-[#0E0E0E] border border-[#242424] p-2 space-y-1">
               {[
                 { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
+                { id: 'featured', label: 'Featured Live Matches', icon: Star },
+                { id: 'matches', label: 'Matches & Brackets', icon: Calendar },
                 { id: 'sports', label: 'Sports & 113 Categories', icon: Trophy },
                 { id: 'participants', label: 'Players, Teams & CSV', icon: Users },
-                { id: 'matches', label: 'Matches & Brackets', icon: Calendar },
                 { id: 'officials', label: 'Umpire Management', icon: UserCheck },
                 { id: 'results', label: 'Results & Audit Logs', icon: CheckCircle },
                 { id: 'settings', label: 'Settings & Announcements', icon: Settings },
@@ -420,13 +424,22 @@ export const AdminDashboard: React.FC = () => {
                       Monitor real-time matches, toggle Featured Live Showcase slots, and inspect recent administrative changes.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('matches')}
-                    className="px-3.5 py-2 bg-[#1A1A1A] border border-[#303030] text-xs font-bold uppercase text-white"
-                  >
-                    Manage All Matches &rarr;
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('featured')}
+                      className="px-3.5 py-2 bg-[#FF0000] hover:bg-red-700 text-xs font-bold uppercase text-white"
+                    >
+                      Featured Match Management &rarr;
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('matches')}
+                      className="px-3.5 py-2 bg-[#1A1A1A] border border-[#303030] text-xs font-bold uppercase text-white"
+                    >
+                      Manage All Matches &rarr;
+                    </button>
+                  </div>
                 </div>
 
                 {/* Live Matches Grid */}
@@ -447,7 +460,19 @@ export const AdminDashboard: React.FC = () => {
                           </span>
                           <button
                             type="button"
-                            onClick={() => toggleMatchFeatured(m.id)}
+                            onClick={async () => {
+                              try {
+                                if (m.isFeatured || m.featuredRank != null) {
+                                  await FeaturedService.removeFeaturedMatch(m.id);
+                                  notify(`Removed ${m.matchNumber} from Featured.`);
+                                } else {
+                                  const res = await FeaturedService.featureMatch(m.id);
+                                  notify(res.message);
+                                }
+                              } catch (err: any) {
+                                notify(err?.message || 'Unable to update featured status.');
+                              }
+                            }}
                             className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono uppercase border ${
                               m.isFeatured
                                 ? 'bg-amber-950/60 border-amber-500 text-amber-300'
@@ -455,7 +480,7 @@ export const AdminDashboard: React.FC = () => {
                             }`}
                           >
                             <Star className="w-3 h-3" />
-                            {m.isFeatured ? 'Featured' : 'Feature'}
+                            {m.isFeatured ? `Priority ${m.featuredRank ?? ''}` : 'Feature'}
                           </button>
                         </div>
                         <div>
@@ -512,6 +537,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
             )}
 
+            {activeTab === 'featured' && <AdminFeaturedPanel onNotify={notify} />}
             {activeTab === 'sports' && <AdminSportsPanel onNotify={notify} />}
             {activeTab === 'participants' && <AdminPlayersPanel onNotify={notify} />}
             {activeTab === 'matches' && (

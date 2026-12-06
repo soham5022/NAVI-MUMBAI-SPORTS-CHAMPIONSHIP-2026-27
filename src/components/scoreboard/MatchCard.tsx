@@ -42,14 +42,15 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, className = '' }) =
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-primary" />
       )}
 
-      {/* Card Header: Sport, Category, Status */}
-      <div className="flex items-center justify-between border-b border-[#242424] px-4 py-2.5 bg-[#0D0D0D]">
-        <div className="flex items-center gap-2 overflow-hidden">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold bg-[#1C1C1C] text-[#E2E2E2] border border-[#292929]">
+      {/* Card Header: Sport, Category, Round & Status */}
+      <div className="flex items-center justify-between border-b border-[#242424] px-4 py-2.5 bg-[#0D0D0D] gap-2">
+        <div className="flex items-center gap-1.5 overflow-hidden min-w-0">
+          <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-bold uppercase bg-[#1C1C1C] text-[#E2E2E2] border border-[#292929] flex-shrink-0">
             {sport?.name || match.sportId}
           </span>
-          <span className="text-xs text-[#A1A1AA] truncate max-w-[150px] font-sans">
-            {category?.name || match.round}
+          <span className="text-xs text-[#A1A1AA] truncate font-sans">
+            {category?.name ? `${category.name} • ` : ''}
+            <span className="text-[#E2E2E2] font-mono text-[11px]">{match.round}</span>
           </span>
         </div>
 

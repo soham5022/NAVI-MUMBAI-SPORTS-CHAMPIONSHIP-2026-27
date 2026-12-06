@@ -19,7 +19,6 @@ import {
   GitBranch,
   Layers,
   Shuffle,
-  Sliders,
   Trophy,
   Info,
 } from 'lucide-react';
@@ -120,17 +119,10 @@ export const Brackets: React.FC = () => {
           <div className="flex flex-wrap items-center gap-3">
             <Link
               to={`/sports/${activeSport.id}/${activeCategory.id}`}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#171717] hover:bg-[#222] border border-[#292929] text-xs font-condensed font-bold uppercase tracking-wider text-white transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#FF0000] hover:bg-[#DC0000] text-xs font-condensed font-black uppercase tracking-wider text-white transition-colors"
             >
               <span>Category Hub</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#FF0000]" />
-            </Link>
-            <Link
-              to="/demo-control"
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#FF0000] hover:bg-[#DC0000] text-white text-xs font-condensed font-black uppercase tracking-wider transition-colors"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Demo Scoring Controller</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         </div>
@@ -288,11 +280,7 @@ export const Brackets: React.FC = () => {
               </div>
             ) : (
               <div className="p-6 bg-[#141414] border border-[#292929] text-sm text-[#A1A1AA]">
-                Registered roster prepared ({activeCategory.name}). Create or launch a heat from the{' '}
-                <Link to="/demo-control" className="text-[#FF0000] underline">
-                  Demo Scoring Controller
-                </Link>{' '}
-                to log lane times or WOD scores and confirm qualifiers.
+                Registered roster prepared ({activeCategory.name}). Officials can log heat times and confirm qualifiers via the Officials Scoring Console.
               </div>
             )}
           </div>

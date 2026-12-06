@@ -27,7 +27,7 @@ export const DEMO_OFFICIALS: OfficialUser[] = [
     federation: 'BAI Grade-A Badminton & SRFI Squash',
     assignedSportIds: ['badminton', 'squash'],
     assignedCategoryIds: [],
-    assignedMatchIds: ['mat-bdm-101', 'mat-sqsh-103', 'mat-bdm-115'],
+    assignedMatchIds: ['mat-bdm-101', 'mat-sqsh-103', 'mat-bdm-115', 'mat-bdm-final-demo'],
     isActive: true,
   },
   {

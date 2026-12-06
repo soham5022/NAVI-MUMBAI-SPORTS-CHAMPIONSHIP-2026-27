@@ -97,13 +97,16 @@ export const ChampionshipHub: React.FC = () => {
     [visibleMatches]
   );
 
-  // Section C: Configurable featured live matches (falls back to first 3 live matches)
+  // Section C: Strict Admin-Controlled Featured Live Matches (Priority 1..N, zero auto-invention)
+  const maxFeatured = championshipSettings.maxFeaturedMatches || 3;
   const featuredLiveMatches = useMemo(() => {
-    const flagged = liveMatches.filter((m) => m.isFeatured);
-    return (flagged.length > 0 ? flagged : liveMatches).slice(0, 3);
-  }, [liveMatches]);
+    return liveMatches
+      .filter((m) => m.featuredRank != null || m.isFeatured)
+      .sort((a, b) => (a.featuredRank ?? 99) - (b.featuredRank ?? 99))
+      .slice(0, maxFeatured);
+  }, [liveMatches, maxFeatured]);
 
-  // Section D: Other simultaneous live matches
+  // Section D: Other simultaneous live matches (excludes active Featured showcase matches)
   const [otherSportFilter, setOtherSportFilter] = useState<string>('all');
   const otherLiveMatchesAll = useMemo(() => {
     const featuredIds = new Set(featuredLiveMatches.map((m) => m.id));
@@ -210,7 +213,7 @@ export const ChampionshipHub: React.FC = () => {
           <div className="flex items-center gap-3 flex-shrink-0">
             <div className="inline-flex items-center gap-2 px-3.5 py-2 bg-[#171717] border border-[#292929] text-xs text-[#A1A1AA]">
               <Info className="w-4 h-4 text-[#FF0000] flex-shrink-0" />
-              <span>Phase 1 Client Demonstration Dataset</span>
+              <span>DEMO DATA • Fictional Showcase Records</span>
             </div>
           </div>
         </div>
@@ -225,7 +228,7 @@ export const ChampionshipHub: React.FC = () => {
               {DEMO_SPORTS.length}
             </div>
             <div className="text-xs font-condensed font-bold uppercase tracking-wider text-[#A1A1AA] mt-1">
-              Total Sports
+              Sports
             </div>
           </Link>
 
@@ -237,7 +240,7 @@ export const ChampionshipHub: React.FC = () => {
               {DEMO_EVENT_CATEGORIES.length}
             </div>
             <div className="text-xs font-condensed font-bold uppercase tracking-wider text-[#A1A1AA] mt-1">
-              Event Categories
+              Categories
             </div>
           </Link>
 
@@ -252,7 +255,7 @@ export const ChampionshipHub: React.FC = () => {
               <span className="w-2.5 h-2.5 rounded-full bg-[#FF0000] animate-ping" />
             </div>
             <div className="text-xs font-condensed font-bold uppercase tracking-wider text-[#FF0000] mt-1">
-              Live Matches Now
+              Currently Live
             </div>
           </Link>
 
@@ -283,132 +286,231 @@ export const ChampionshipHub: React.FC = () => {
       </section>
 
       {/* ================================================================ */}
-      {/* SECTION C — FEATURED LIVE MATCHES (LIVE NOW)                     */}
+      {/* SECTION C — FEATURED LIVE MATCHES (Primary Priority 1 + Sec 2-3) */}
+      {/* Only shown when Master Admin has active live featured matches    */}
       {/* ================================================================ */}
-      <section aria-labelledby="featured-live-heading" className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#292929] pb-4">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#FF0000] animate-ping" />
-              <span className="text-xs font-mono font-bold uppercase tracking-widest text-[#FF0000]">
-                FEATURED COURT &amp; FIELD ACTION • Managed by SPORTXTREME EVENTS
-              </span>
+      {featuredLiveMatches.length > 0 && (
+        <section aria-labelledby="featured-live-heading" className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#292929] pb-4">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#FF0000] animate-ping" />
+                <span className="text-xs font-mono font-bold uppercase tracking-widest text-[#FF0000]">
+                  ADMIN FEATURED BROADCAST • Managed by SPORTXTREME EVENTS
+                </span>
+              </div>
+              <h2
+                id="featured-live-heading"
+                className="text-3xl sm:text-4xl font-condensed font-black uppercase tracking-tight text-white mt-1"
+              >
+                FEATURED LIVE MATCHES
+              </h2>
             </div>
-            <h2
-              id="featured-live-heading"
-              className="text-3xl sm:text-4xl font-condensed font-black uppercase tracking-tight text-white mt-1"
+
+            <Link
+              to="/live-scores"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#171717] hover:bg-[#222222] border border-[#292929] text-xs font-condensed font-bold uppercase tracking-wider text-[#F5F5F5] transition-colors"
             >
-              LIVE NOW
-            </h2>
+              <Radio className="w-3.5 h-3.5 text-[#FF0000]" />
+              <span>Open Live Match Centre</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
 
-          <Link
-            to="/live-scores"
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#171717] hover:bg-[#222222] border border-[#292929] text-xs font-condensed font-bold uppercase tracking-wider text-[#F5F5F5] transition-colors"
-          >
-            <Radio className="w-3.5 h-3.5 text-[#FF0000]" />
-            <span>Open Live Match Centre</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {featuredLiveMatches.map((match) => {
-            const sport = getSport(match.sportId);
-            const category = getCategory(match.categoryId);
-            const venue = getVenue(match.venueId);
+          {/* Priority 1: Primary Featured Match Full Focal Card */}
+          {(() => {
+            const primary = featuredLiveMatches[0];
+            const sport = getSport(primary.sportId);
+            const category = getCategory(primary.categoryId);
+            const venue = getVenue(primary.venueId);
 
             return (
-              <div
-                key={match.id}
-                className="relative flex flex-col justify-between bg-[#141414] border border-[#FF0000]/50 shadow-[0_0_28px_-6px_rgba(255,0,0,0.28)] overflow-hidden"
-              >
-                <div className="h-[3px] w-full bg-[#FF0000]" />
+              <div className="relative bg-[#141414] border-2 border-[#FF0000]/65 shadow-[0_0_36px_-8px_rgba(255,0,0,0.35)] overflow-hidden">
+                <div className="h-[4px] w-full bg-[#FF0000]" />
 
-                {/* Card Header */}
-                <div className="px-5 py-3.5 bg-[#0D0D0D] border-b border-[#242424] flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2 py-0.5 bg-[#FF0000] text-white text-[11px] font-condensed font-black uppercase tracking-wider">
-                        {sport?.name || match.sportId}
-                      </span>
-                      <span className="px-2 py-0.5 bg-[#171717] border border-[#292929] text-[11px] font-mono text-[#E2E2E2]">
-                        {match.round}
-                      </span>
-                    </div>
-                    <div className="text-xs font-semibold text-[#F5F5F5] truncate mt-1.5">
-                      {category?.name || match.categoryId}
-                    </div>
+                <div className="px-6 py-4 bg-[#0D0D0D] border-b border-[#242424] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="px-2.5 py-1 bg-[#FF0000] text-white text-xs font-condensed font-black uppercase tracking-wider">
+                      PRIMARY FEATURED • {sport?.name || primary.sportId}
+                    </span>
+                    <span className="px-2.5 py-1 bg-[#171717] border border-[#292929] text-xs font-mono text-[#E2E2E2]">
+                      {category?.name || primary.categoryId}
+                    </span>
+                    <span className="px-2.5 py-1 bg-[#171717] border border-[#292929] text-xs font-mono uppercase text-[#FF0000] font-bold">
+                      {primary.round}
+                    </span>
                   </div>
-                  <LiveBadge size="sm" />
+                  <div className="flex items-center gap-3">
+                    <span className="hidden sm:inline text-[11px] font-mono uppercase tracking-wider text-[#A1A1AA]">
+                      Managed by SPORTXTREME EVENTS
+                    </span>
+                    <LiveBadge size="sm" />
+                  </div>
                 </div>
 
-                {/* Main Broadcast Scoreboard Body (Zero Club Logos) */}
-                <div className="p-5 sm:p-6 space-y-5 flex-1 flex flex-col justify-between">
-                  {/* Competitors */}
-                  <div className="grid grid-cols-11 items-center gap-2">
-                    <div className="col-span-5 text-left space-y-1">
-                      <div className="text-lg sm:text-xl font-condensed font-black uppercase tracking-tight text-white leading-tight break-words">
-                        {match.participant1.name}
+                <div className="p-6 sm:p-8 lg:p-10 space-y-6">
+                  <div className="grid grid-cols-1 lg:grid-cols-11 items-center gap-6">
+                    {/* Side 1 (No club logos — club name smaller underneath) */}
+                    <div className="lg:col-span-4 text-center lg:text-left space-y-1.5">
+                      <div className="text-2xl sm:text-3xl lg:text-4xl font-condensed font-black uppercase tracking-tight text-white leading-tight">
+                        {primary.participant1.name}
                       </div>
-                      <div className="text-xs text-[#A1A1AA] font-sans leading-snug">
-                        {getClubName(match.participant1.clubId)}
+                      <div className="text-sm text-[#A1A1AA] font-sans">
+                        {getClubName(primary.participant1.clubId)}
                       </div>
                     </div>
 
-                    <div className="col-span-1 flex justify-center">
-                      <span className="text-xs font-condensed font-black text-[#FF0000] tracking-widest">
-                        VS
+                    {/* Sport-Specific Detailed Live Score */}
+                    <div className="lg:col-span-3 p-5 bg-[#080808] border border-[#292929] flex flex-col items-center justify-center">
+                      <span className="text-[10px] font-mono uppercase tracking-widest text-[#FF0000] mb-2">
+                        LIVE SCORE
                       </span>
+                      <SportScoreDisplay match={primary} variant="detailed" />
                     </div>
 
-                    <div className="col-span-5 text-right space-y-1">
-                      <div className="text-lg sm:text-xl font-condensed font-black uppercase tracking-tight text-white leading-tight break-words">
-                        {match.participant2.name}
+                    {/* Side 2 */}
+                    <div className="lg:col-span-4 text-center lg:text-right space-y-1.5">
+                      <div className="text-2xl sm:text-3xl lg:text-4xl font-condensed font-black uppercase tracking-tight text-white leading-tight">
+                        {primary.participant2.name}
                       </div>
-                      <div className="text-xs text-[#A1A1AA] font-sans leading-snug">
-                        {getClubName(match.participant2.clubId)}
+                      <div className="text-sm text-[#A1A1AA] font-sans">
+                        {getClubName(primary.participant2.clubId)}
                       </div>
                     </div>
                   </div>
 
-                  {/* Live Score Core */}
-                  <div className="p-4 bg-[#080808] border border-[#292929]">
-                    <SportScoreDisplay match={match} variant="detailed" />
-                    {match.score?.summaryText && (
-                      <div className="mt-3 pt-2.5 border-t border-[#1F1F1F] text-center text-xs font-mono text-[#E2E2E2]">
-                        {match.score.summaryText}
-                      </div>
-                    )}
-                  </div>
+                  {primary.score?.summaryText && (
+                    <div className="p-3 bg-[#080808] border border-[#242424] text-center text-xs sm:text-sm font-mono text-[#E2E2E2]">
+                      {primary.score.summaryText}
+                    </div>
+                  )}
 
-                  {/* Venue & Full Scoreboard Action */}
-                  <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-start gap-1.5 text-xs text-[#A1A1AA]">
-                      <MapPin className="w-3.5 h-3.5 text-[#FF0000] flex-shrink-0 mt-0.5" />
-                      <span>
-                        {venue?.name || match.venueId}
-                        {match.courtCourtNumber ? ` • ${match.courtCourtNumber}` : ''}
+                  <div className="pt-2 border-t border-[#222222] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-[#A1A1AA]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#FF0000]" />
+                        {venue?.name || primary.venueId}
+                        {primary.courtCourtNumber ? ` • ${primary.courtCourtNumber}` : ''}
+                      </span>
+                      <span className="sm:hidden text-[11px] font-mono text-[#A1A1AA]">
+                        Managed by SPORTXTREME EVENTS
                       </span>
                     </div>
 
                     <Link
-                      to={`/matches/${match.id}`}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#FF0000] hover:bg-[#DC0000] text-white text-xs font-condensed font-black uppercase tracking-wider transition-colors flex-shrink-0"
+                      to={`/matches/${primary.id}`}
+                      className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#FF0000] hover:bg-[#DC0000] text-white text-xs font-condensed font-black uppercase tracking-wider transition-colors"
                     >
                       <span>View Full Scoreboard</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
+                      <ArrowRight className="w-4 h-4" />
                     </Link>
                   </div>
                 </div>
               </div>
             );
-          })}
-        </div>
-      </section>
+          })()}
+
+          {/* Priority 2 & Priority 3 (or up to limit): Secondary Featured Scoreboards (no empty placeholders) */}
+          {featuredLiveMatches.length > 1 && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {featuredLiveMatches.slice(1).map((match, idx) => {
+                const sport = getSport(match.sportId);
+                const category = getCategory(match.categoryId);
+                const venue = getVenue(match.venueId);
+
+                return (
+                  <div
+                    key={match.id}
+                    className="relative flex flex-col justify-between bg-[#141414] border border-[#FF0000]/45 shadow-[0_0_24px_-6px_rgba(255,0,0,0.22)] overflow-hidden"
+                  >
+                    <div className="h-[3px] w-full bg-[#FF0000]" />
+
+                    <div className="px-5 py-3.5 bg-[#0D0D0D] border-b border-[#242424] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-2 py-0.5 bg-[#FF0000] text-white text-[11px] font-condensed font-black uppercase tracking-wider">
+                            PRIORITY {match.featuredRank ?? idx + 2} • {sport?.name || match.sportId}
+                          </span>
+                          <span className="px-2 py-0.5 bg-[#171717] border border-[#292929] text-[11px] font-mono text-[#E2E2E2]">
+                            {match.round}
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold text-[#F5F5F5] truncate mt-1.5">
+                          {category?.name || match.categoryId}
+                        </div>
+                      </div>
+                      <LiveBadge size="sm" />
+                    </div>
+
+                    <div className="p-5 sm:p-6 space-y-5 flex-1 flex flex-col justify-between">
+                      <div className="grid grid-cols-11 items-center gap-2">
+                        <div className="col-span-5 text-left space-y-1">
+                          <div className="text-lg sm:text-xl font-condensed font-black uppercase tracking-tight text-white leading-tight break-words">
+                            {match.participant1.name}
+                          </div>
+                          <div className="text-xs text-[#A1A1AA] font-sans leading-snug">
+                            {getClubName(match.participant1.clubId)}
+                          </div>
+                        </div>
+
+                        <div className="col-span-1 flex justify-center">
+                          <span className="text-xs font-condensed font-black text-[#FF0000] tracking-widest">
+                            VS
+                          </span>
+                        </div>
+
+                        <div className="col-span-5 text-right space-y-1">
+                          <div className="text-lg sm:text-xl font-condensed font-black uppercase tracking-tight text-white leading-tight break-words">
+                            {match.participant2.name}
+                          </div>
+                          <div className="text-xs text-[#A1A1AA] font-sans leading-snug">
+                            {getClubName(match.participant2.clubId)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-4 bg-[#080808] border border-[#292929]">
+                        <SportScoreDisplay match={match} variant="detailed" />
+                        {match.score?.summaryText && (
+                          <div className="mt-3 pt-2.5 border-t border-[#1F1F1F] text-center text-xs font-mono text-[#E2E2E2]">
+                            {match.score.summaryText}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="text-xs text-[#A1A1AA] space-y-0.5">
+                          <div className="flex items-start gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-[#FF0000] flex-shrink-0 mt-0.5" />
+                            <span>
+                              {venue?.name || match.venueId}
+                              {match.courtCourtNumber ? ` • ${match.courtCourtNumber}` : ''}
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-mono uppercase text-[#71717A]">
+                            Managed by SPORTXTREME EVENTS
+                          </div>
+                        </div>
+
+                        <Link
+                          to={`/matches/${match.id}`}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#FF0000] hover:bg-[#DC0000] text-white text-xs font-condensed font-black uppercase tracking-wider transition-colors flex-shrink-0"
+                        >
+                          <span>View Full Scoreboard</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* ================================================================ */}
-      {/* SECTION D — OTHER LIVE MATCHES (MORE LIVE MATCHES)               */}
+      {/* SECTION D — OTHER LIVE MATCHES                                   */}
       {/* ================================================================ */}
       <section aria-labelledby="more-live-heading" className="space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[#292929] pb-4">
@@ -420,7 +522,7 @@ export const ChampionshipHub: React.FC = () => {
               id="more-live-heading"
               className="text-2xl sm:text-3xl font-condensed font-black uppercase tracking-tight text-white mt-1"
             >
-              MORE LIVE MATCHES
+              {featuredLiveMatches.length > 0 ? 'OTHER LIVE MATCHES' : 'LIVE MATCHES'}
             </h2>
           </div>
 
@@ -492,17 +594,15 @@ export const ChampionshipHub: React.FC = () => {
         </div>
 
         <div className="bg-[#141414] border border-[#292929] overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[920px]">
+          <table className="w-full text-left border-collapse min-w-[820px]">
             <thead>
               <tr className="bg-[#0D0D0D] border-b border-[#292929] text-[11px] font-condensed font-bold uppercase tracking-widest text-[#A1A1AA]">
                 <th className="py-3.5 px-4">Sport</th>
                 <th className="py-3.5 px-4">Category</th>
                 <th className="py-3.5 px-4">Round</th>
-                <th className="py-3.5 px-4">Player / Team A</th>
-                <th className="py-3.5 px-4">Player / Team B</th>
+                <th className="py-3.5 px-4">Participants</th>
                 <th className="py-3.5 px-4">Final Score</th>
                 <th className="py-3.5 px-4">Winner</th>
-                <th className="py-3.5 px-4 text-right">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#222222] text-sm">
@@ -527,53 +627,53 @@ export const ChampionshipHub: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className={`font-semibold ${p1IsWinner ? 'text-[#22C55E]' : 'text-white'}`}>
-                        {match.participant1.name}
-                      </div>
-                      <div className="text-[11px] text-[#A1A1AA]">
-                        {getClubName(match.participant1.clubId)}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className={`font-semibold ${p2IsWinner ? 'text-[#22C55E]' : 'text-white'}`}>
-                        {match.participant2.name}
-                      </div>
-                      <div className="text-[11px] text-[#A1A1AA]">
-                        {getClubName(match.participant2.clubId)}
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+                        <div>
+                          <span className={`font-semibold ${p1IsWinner ? 'text-[#22C55E]' : 'text-white'}`}>
+                            {match.participant1.name}
+                          </span>
+                          <span className="block text-[11px] text-[#A1A1AA]">
+                            {getClubName(match.participant1.clubId)}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-condensed font-black text-[#FF0000]">vs</span>
+                        <div>
+                          <span className={`font-semibold ${p2IsWinner ? 'text-[#22C55E]' : 'text-white'}`}>
+                            {match.participant2.name}
+                          </span>
+                          <span className="block text-[11px] text-[#A1A1AA]">
+                            {getClubName(match.participant2.clubId)}
+                          </span>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs text-[#E2E2E2]">
                       {getCompactFinalScore(match)}
                     </td>
                     <td className="py-3.5 px-4">
-                      {winner ? (
-                        <div className="inline-flex items-start gap-1.5 text-[#22C55E]">
-                          <Award className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                          <div>
-                            <div className="font-bold text-xs uppercase">{winner.name}</div>
-                            <div className="text-[10px] text-[#A1A1AA]">
-                              {getClubName(winner.clubId)}
+                      <div className="flex items-center justify-between gap-3">
+                        {winner ? (
+                          <div className="inline-flex items-start gap-1.5 text-[#22C55E]">
+                            <Award className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                            <div>
+                              <div className="font-bold text-xs uppercase">{winner.name}</div>
+                              <div className="text-[10px] text-[#A1A1AA]">
+                                {getClubName(winner.clubId)}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-[#71717A]">Recorded</span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <Link
-                        to={`/matches/${match.id}`}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#22C55E]/10 border border-[#22C55E]/40 text-[#22C55E] hover:bg-[#22C55E]/20 text-[11px] font-condensed font-bold uppercase tracking-wider"
-                      >
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>
-                          {match.status === 'walkover'
-                            ? 'Walkover'
-                            : match.status === 'withdrawal'
-                            ? 'Withdrawal'
-                            : 'Completed'}
-                        </span>
-                      </Link>
+                        ) : (
+                          <span className="text-xs text-[#71717A]">Recorded</span>
+                        )}
+
+                        <Link
+                          to={`/matches/${match.id}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#171717] hover:bg-[#222222] border border-[#292929] text-[11px] font-condensed font-bold uppercase text-white whitespace-nowrap"
+                        >
+                          <CheckCircle2 className="w-3 h-3 text-[#22C55E]" />
+                          <span>Result</span>
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 );

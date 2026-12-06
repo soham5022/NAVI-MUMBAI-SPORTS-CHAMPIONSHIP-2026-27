@@ -1,209 +1,165 @@
 // ============================================================================
-// SPORTXTREME EVENTS — Cinematic Landing Page (/)
-// Full-screen black multi-sport entry experience with zero header clutter
+// SPORTXTREME EVENTS — Official Championship Landing Page (/)
+// Matched closely to reference cinematic dark-red X championship showcase
 // ============================================================================
 
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { CHAMPIONSHIP_CONFIG } from '../../config/championship';
-import { BRANDING } from '../../config/branding';
 import { DEMO_SPORTS } from '../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
-import { ArrowRight, Radio, ShieldCheck, Trophy, Layers } from 'lucide-react';
+import { ArrowRight, Radio } from 'lucide-react';
 
 export const Landing: React.FC = () => {
-  const { matches } = useChampionshipStore();
+  const matches = useChampionshipStore((s) => s.matches);
+  const settings = useChampionshipStore((s) => s.championshipSettings);
   const liveCount = matches.filter((m) => m.status === 'live').length;
 
-  // Multi-sport backdrop visuals drawn from official championship disciplines
-  const backdropSports = DEMO_SPORTS.slice(0, 8);
+  // Atmospheric single stadium pitch & ball photography matching reference aesthetic
+  const heroPhoto =
+    DEMO_SPORTS.find((s) => s.id === 'football')?.heroImage ||
+    'https://images.unsplash.com/photo-1579952363873-27f3bade9f55?auto=format&fit=crop&w=1600&q=85';
+
+  const isCustomTitle =
+    settings.name.trim().toUpperCase() !== 'NAVI MUMBAI SPORTS CHAMPIONSHIP 2026–27' &&
+    settings.name.trim().toUpperCase() !== 'NAVI MUMBAI INTER CLUB SPORTS CHAMPIONSHIP 2026–27';
 
   return (
-    <div className="relative min-h-screen w-full bg-[#080808] text-[#F5F5F5] overflow-hidden flex flex-col justify-between">
-      {/* Multi-Sport Dark Montage Backdrop */}
-      <div className="pointer-events-none fixed inset-0 z-0 opacity-20">
-        <div className="grid grid-cols-2 md:grid-cols-4 h-full w-full gap-0.5">
-          {backdropSports.map((sport) => (
-            <div key={sport.id} className="relative overflow-hidden bg-[#121212]">
-              <img
-                src={sport.heroImage}
-                alt={sport.name}
-                className="w-full h-full object-cover grayscale contrast-125 scale-105"
-                loading="lazy"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#080808] via-[#080808]/60 to-[#080808]/80" />
-            </div>
-          ))}
-        </div>
+    <div className="relative min-h-[calc(100vh-66px)] w-full bg-[#080808] text-[#F5F5F5] overflow-hidden flex items-center justify-center">
+      {/* Low-Key Atmospheric Sports Photography Layer */}
+      <div className="pointer-events-none fixed inset-0 z-0">
+        <img
+          src={heroPhoto}
+          alt="Championship Arena Action"
+          className="w-full h-full object-cover object-center opacity-35 grayscale contrast-125"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(8,8,8,0.72) 0%, rgba(8,8,8,0.45) 45%, rgba(8,8,8,0.88) 100%)',
+          }}
+        />
       </div>
 
-      {/* Deep Cinematic Radial Vignette */}
+      {/* Massive Signature Dark-Red X Architectural Silhouette Behind Central Content */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-0 h-full w-full"
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+      >
+        <line
+          x1="230"
+          y1="-60"
+          x2="1210"
+          y2="960"
+          stroke="#9E0000"
+          strokeWidth="175"
+          strokeOpacity="0.34"
+        />
+        <line
+          x1="1210"
+          y1="-60"
+          x2="230"
+          y2="960"
+          stroke="#9E0000"
+          strokeWidth="175"
+          strokeOpacity="0.34"
+        />
+      </svg>
+
+      {/* Balanced Radial Edge Vignette keeping central imagery visible and text razor sharp */}
       <div
         className="pointer-events-none fixed inset-0 z-0"
         style={{
           background:
-            'radial-gradient(circle at 50% 42%, rgba(255,0,0,0.08) 0%, rgba(8,8,8,0.86) 45%, rgba(8,8,8,0.98) 100%)',
+            'radial-gradient(ellipse at 50% 48%, rgba(8,8,8,0.12) 0%, rgba(8,8,8,0.62) 55%, rgba(8,8,8,0.96) 95%)',
         }}
       />
 
-      {/* Subtle Racing-Red Architectural X Hairlines Inspired by Logo */}
-      <svg
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 h-full w-full opacity-25"
-        viewBox="0 0 1440 900"
-        preserveAspectRatio="none"
-      >
-        <line x1="120" y1="0" x2="1320" y2="900" stroke="#FF0000" strokeWidth="1" strokeOpacity="0.22" />
-        <line x1="1320" y1="0" x2="120" y2="900" stroke="#FF0000" strokeWidth="1" strokeOpacity="0.22" />
-        <line x1="680" y1="0" x2="760" y2="900" stroke="#292929" strokeWidth="1" strokeOpacity="0.5" />
-      </svg>
+      {/* Centered Hero Content Stack */}
+      <main className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-8 py-12 flex flex-col items-center text-center">
+        {/* Status Pills Row */}
+        <div className="flex flex-wrap items-center justify-center gap-2.5 mb-7">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-[#0D0D0D]/90 border border-[#292929] text-[11px] font-mono uppercase tracking-[0.18em] text-[#E2E2E2]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#FF0000]" />
+            <span>OFFICIAL CHAMPIONSHIP PORTAL</span>
+          </div>
 
-      {/* Top Minimal Accreditation Strip */}
-      <div className="relative z-10 w-full max-w-[1600px] mx-auto px-6 sm:px-10 pt-6 pb-2 flex flex-wrap items-center justify-between gap-4">
-        <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#171717]/90 border border-[#292929] text-[11px] font-mono uppercase tracking-widest text-[#E2E2E2]">
-          <span className="w-2 h-2 rounded-full bg-[#FF0000]" />
-          <span>Official Championship Live Platform</span>
+          {liveCount > 0 && (
+            <Link
+              to="/live-scores"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-[#FF0000] hover:bg-[#DC0000] text-[11px] font-mono font-bold uppercase tracking-wider text-white transition-colors"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+              <span>{liveCount} MATCHES LIVE NOW</span>
+            </Link>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono uppercase tracking-widest text-[#A1A1AA]">
-          <span>Organized by {CHAMPIONSHIP_CONFIG.organizer.name}</span>
-          <span className="text-[#FF0000]">•</span>
-          <span className="text-[#E2E2E2] font-semibold">
-            {CHAMPIONSHIP_CONFIG.tournamentFormat || 'Knockout'} Format
-          </span>
-        </div>
-      </div>
-
-      {/* Center Hero Experience */}
-      <main className="relative z-10 w-full max-w-[1400px] mx-auto px-6 sm:px-10 py-10 md:py-16 flex flex-col items-center text-center">
-        {/* Official SPORTXTREME EVENTS Brand Asset */}
-        <div className="mb-8 p-3 sm:p-4 bg-[#000000]/90 border border-[#292929] shadow-[0_0_50px_rgba(255,0,0,0.12)]">
-          <img
-            src={BRANDING.assets.logo}
-            alt="SPORTXTREME EVENTS — THE PLAN BEHIND THE PLAY"
-            className="h-14 sm:h-20 md:h-24 w-auto object-contain"
-          />
-        </div>
-
-        {/* Brand Ownership Label */}
-        <div className="inline-flex items-center gap-2.5 px-4 py-1.5 mb-5 bg-[#171717] border border-[#FF0000]/40 text-xs sm:text-sm font-condensed font-bold uppercase tracking-[0.22em] text-[#F5F5F5]">
-          <span className="text-[#FF0000]">Managed by</span>
-          <span>SPORTXTREME EVENTS</span>
-        </div>
-
-        {/* Main Championship Title */}
-        <h1 className="text-4xl sm:text-6xl lg:text-7xl xl:text-8xl font-condensed font-black uppercase tracking-tight text-[#F5F5F5] leading-[0.95] max-w-5xl">
-          {CHAMPIONSHIP_CONFIG.name}
-        </h1>
-
-        {/* Supporting Headline */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2 sm:gap-4 text-lg sm:text-2xl lg:text-3xl font-condensed font-extrabold uppercase tracking-widest text-[#E2E2E2]">
-          <span>{DEMO_SPORTS.length} SPORTS.</span>
-          <span className="text-[#FF0000] font-black">/</span>
-          <span>{DEMO_EVENT_CATEGORIES.length} CATEGORIES.</span>
-          <span className="text-[#FF0000] font-black">/</span>
-          <span className="text-[#F5F5F5]">ONE CHAMPIONSHIP.</span>
-        </div>
-
-        {/* Official Brand Tagline */}
-        <p className="mt-4 text-xs sm:text-sm font-mono uppercase tracking-[0.35em] text-[#A1A1AA]">
-          {CHAMPIONSHIP_CONFIG.tagline}
+        {/* Subtitle */}
+        <p className="text-xs sm:text-sm md:text-base font-condensed font-bold uppercase tracking-[0.34em] text-[#E2E2E2] mb-2">
+          NAVI MUMBAI INTER CLUB SPORTS
         </p>
 
-        {/* Primary & Secondary CTAs */}
-        <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4 w-full sm:w-auto">
+        {/* Main Bold Italicized Condensed Title */}
+        <h1 className="text-5xl sm:text-7xl lg:text-[5.5rem] xl:text-[6.25rem] font-condensed font-black italic uppercase tracking-tight leading-[0.94]">
+          <span className="text-[#FFFFFF] drop-shadow-[0_4px_20px_rgba(0,0,0,0.9)]">
+            CHAMPIONSHIP{' '}
+          </span>
+          <span className="text-[#FF0000] drop-shadow-[0_0_26px_rgba(255,0,0,0.45)]">
+            2026–27
+          </span>
+        </h1>
+
+        {isCustomTitle && (
+          <p className="mt-2.5 text-xs sm:text-sm font-mono uppercase tracking-widest text-[#E2E2E2]">
+            {settings.name}
+          </p>
+        )}
+
+        {/* Sports & Categories Line */}
+        <p className="mt-5 text-lg sm:text-2xl lg:text-[1.75rem] font-condensed font-black italic uppercase tracking-wide text-[#F5F5F5]">
+          {DEMO_SPORTS.length} SPORTS. {DEMO_EVENT_CATEGORIES.length} CATEGORIES. ONE CHAMPIONSHIP.
+        </p>
+
+        {/* Description Line */}
+        <p className="mt-3 text-sm sm:text-base text-[#A1A1AA] max-w-2xl font-sans leading-relaxed">
+          Follow live scores, knockout matches, tournament fixtures and championship results.
+        </p>
+
+        {/* Management Line + Thin Horizontal Divider */}
+        <div className="mt-6 w-full max-w-xl">
+          <div className="flex items-center justify-center pb-4 border-b border-[#292929] text-[11px] font-mono uppercase tracking-widest">
+            <span>
+              <span className="text-[#71717A] mr-1.5">MANAGED BY:</span>
+              <strong className="text-[#FF0000] font-bold">SPORTXTREME EVENTS</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Centered Sharp Broadcast CTA Buttons */}
+        <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4 w-full sm:w-auto">
           <Link
             to="/championship"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-4 bg-[#FF0000] hover:bg-[#DC0000] text-[#F5F5F5] font-condensed font-black uppercase tracking-widest text-base sm:text-lg transition-all shadow-[0_0_30px_rgba(255,0,0,0.35)]"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-3.5 bg-[#FF0000] hover:bg-[#DC0000] text-white font-condensed font-black uppercase tracking-widest text-sm sm:text-base transition-colors shadow-[0_0_25px_rgba(255,0,0,0.35)] clip-angular"
           >
             <span>ENTER CHAMPIONSHIP</span>
-            <ArrowRight className="w-5 h-5" />
+            <ArrowRight className="w-4 h-4" />
           </Link>
 
           <Link
             to="/live-scores"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-4 bg-[#171717] hover:bg-[#222222] text-[#F5F5F5] border border-[#292929] hover:border-[#FF0000]/60 font-condensed font-black uppercase tracking-widest text-base sm:text-lg transition-all"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-3.5 bg-[#121212]/90 hover:bg-[#1C1C1C] text-[#F5F5F5] border border-[#2F2F2F] hover:border-[#FF0000]/60 font-condensed font-black uppercase tracking-widest text-sm sm:text-base transition-colors"
           >
-            <Radio className={`w-5 h-5 ${liveCount > 0 ? 'text-[#FF0000] animate-pulse' : 'text-[#E2E2E2]'}`} />
+            <Radio
+              className={`w-4 h-4 ${liveCount > 0 ? 'text-[#FF0000] animate-pulse' : 'text-[#E2E2E2]'}`}
+            />
             <span>WATCH LIVE SCORES</span>
-            {liveCount > 0 && (
-              <span className="px-2 py-0.5 text-xs bg-[#FF0000] text-white font-mono">
-                {liveCount}
-              </span>
-            )}
           </Link>
         </div>
-
-        {/* Spectator Open Access Notice */}
-        <p className="mt-6 text-xs text-[#A1A1AA] font-sans">
-          Open spectator portal — view live multi-court scores, fixtures, and knockout brackets without login.
-        </p>
       </main>
-
-      {/* Bottom Summary Architecture Bar */}
-      <footer className="relative z-10 w-full border-t border-[#292929] bg-[#0A0A0A]/90 backdrop-blur-md">
-        <div className="max-w-[1600px] mx-auto px-6 sm:px-10 py-5">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 text-left">
-            <div className="flex items-center gap-3 p-3 bg-[#171717]/80 border border-[#292929]">
-              <Trophy className="w-5 h-5 text-[#FF0000] flex-shrink-0" />
-              <div>
-                <div className="text-lg font-condensed font-black text-white leading-none">
-                  {DEMO_SPORTS.length} SPORTS
-                </div>
-                <div className="text-[11px] text-[#A1A1AA] mt-0.5">All Official Disciplines</div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 p-3 bg-[#171717]/80 border border-[#292929]">
-              <Layers className="w-5 h-5 text-[#E2E2E2] flex-shrink-0" />
-              <div>
-                <div className="text-lg font-condensed font-black text-white leading-none">
-                  {DEMO_EVENT_CATEGORIES.length} CATEGORIES
-                </div>
-                <div className="text-[11px] text-[#A1A1AA] mt-0.5">Individual, Pairs & Team Events</div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 p-3 bg-[#171717]/80 border border-[#292929]">
-              <Radio className="w-5 h-5 text-[#FF0000] flex-shrink-0" />
-              <div>
-                <div className="text-lg font-condensed font-black text-white leading-none">
-                  {liveCount} LIVE MATCHES
-                </div>
-                <div className="text-[11px] text-[#A1A1AA] mt-0.5">Simultaneous Multi-Court Feeds</div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 p-3 bg-[#171717]/80 border border-[#292929]">
-              <ShieldCheck className="w-5 h-5 text-[#E2E2E2] flex-shrink-0" />
-              <div>
-                <div className="text-lg font-condensed font-black text-white leading-none">
-                  KNOCKOUT FORMAT
-                </div>
-                <div className="text-[11px] text-[#A1A1AA] mt-0.5">Managed by SPORTXTREME EVENTS</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-[#1F1F1F] flex flex-wrap items-center justify-between gap-3 text-xs text-[#A1A1AA]">
-            <span>
-              Matches contested between registered players &amp; teams • Clubs serve strictly as institutional affiliations
-            </span>
-            <div className="flex items-center gap-5 font-medium">
-              <Link to="/sports" className="hover:text-white transition-colors">
-                14 Sports Directory
-              </Link>
-              <Link to="/brackets" className="hover:text-white transition-colors">
-                Knockout Brackets
-              </Link>
-              <Link to="/officials" className="hover:text-white transition-colors">
-                Officials Portal
-              </Link>
-            </div>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 };

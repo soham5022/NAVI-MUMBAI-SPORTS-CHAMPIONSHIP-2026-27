@@ -12,7 +12,6 @@ import {
   Filter,
   Grid,
   List,
-  Sliders,
   ChevronRight,
   Trophy,
 } from 'lucide-react';
@@ -37,7 +36,14 @@ export const LiveScores: React.FC = () => {
   );
 
   const liveMatches = visibleMatches.filter((m) => m.status === 'live');
-  const featuredMatch = liveMatches.find((m) => m.isFeatured) || liveMatches[0] || visibleMatches[0];
+  const orderedFeatured = useMemo(
+    () =>
+      liveMatches
+        .filter((m) => m.featuredRank != null || m.isFeatured)
+        .sort((a, b) => (a.featuredRank ?? 99) - (b.featuredRank ?? 99)),
+    [liveMatches]
+  );
+  const featuredMatch = orderedFeatured[0];
 
   // Filtered Matches
   const filteredMatches = useMemo(() => {
@@ -89,9 +95,9 @@ export const LiveScores: React.FC = () => {
           </p>
         </div>
 
-        {/* Live Status Counter & Demo Button */}
+        {/* Live Status Counter & Branding */}
         <div className="flex items-center gap-3">
-          <div className="px-4 py-2 rounded-xl bg-[#141414] border border-[#292929] flex items-center gap-3">
+          <div className="px-4 py-2 bg-[#141414] border border-[#292929] flex items-center gap-3">
             <span className="relative flex h-3 w-3">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
               <span className="relative inline-flex rounded-full h-3 w-3 bg-primary"></span>
@@ -103,12 +109,11 @@ export const LiveScores: React.FC = () => {
           </div>
 
           <Link
-            to="/demo-control"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#FB0102] text-white hover:bg-[#DC0000] text-xs font-condensed font-black uppercase tracking-widest transition-all shadow-red-subtle clip-angular"
-            title="Open Demo Controller to change scores and observe instant cross-tab live update"
+            to="/championship"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#171717] hover:bg-[#222222] text-white border border-[#292929] text-xs font-condensed font-bold uppercase tracking-widest transition-colors"
           >
-            <Sliders className="w-4 h-4" />
-            <span>Interactive Demo Controller</span>
+            <span>Championship Hub</span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#FF0000]" />
           </Link>
         </div>
       </div>

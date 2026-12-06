@@ -4,6 +4,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AuthService, DEMO_OFFICIALS } from '../src/services/auth.service';
+import { FeaturedService } from '../src/services/featured.service';
 import { ScoringService } from '../src/services/scoring.service';
 import { useChampionshipStore } from '../src/store/useChampionshipStore';
 
@@ -126,15 +127,9 @@ describe('Phase 3 Tournament Operations & Security', () => {
     expect(untouchedSibling.score.summaryText).toBe(siblingBeforeSummary);
   });
 
-  it('supports Master Admin featured match toggle, scheduling, umpire deactivation, and settings audit logs', () => {
+  it('supports Master Admin scheduling, umpire deactivation, settings & audit logs', () => {
     const store = useChampionshipStore.getState();
     const m = store.getMatch('mat-tt-102')!;
-    const initialFeatured = Boolean(m.isFeatured);
-
-    store.toggleMatchFeatured(m.id, 'Super Administrator');
-    expect(Boolean(useChampionshipStore.getState().getMatch(m.id)!.isFeatured)).toBe(
-      !initialFeatured
-    );
 
     store.rescheduleMatch(m.id, '2026-12-15T16:30', 'venue-asa-airoli', 'Table 3', 'Super Administrator');
     const rescheduled = useChampionshipStore.getState().getMatch(m.id)!;
@@ -160,8 +155,82 @@ describe('Phase 3 Tournament Operations & Security', () => {
 
     // Verify audit entries recorded
     const logs = useChampionshipStore.getState().auditLogs;
-    expect(logs.some((l) => l.action === 'toggle_featured_match')).toBe(true);
     expect(logs.some((l) => l.action === 'reschedule_match')).toBe(true);
     expect(logs.some((l) => l.action === 'toggle_official_active')).toBe(true);
+  });
+
+  it('enforces Master Admin featured priority ordering, RBAC isolation, and completion auto-removal', async () => {
+    // 1. Seeded Demo Featured Scenarios: Priority 1 Badminton Final, Priority 2 Tennis SF, Priority 3 Cricket Final
+    const seededFeatured = useChampionshipStore.getState().getOrderedFeaturedMatches();
+    expect(seededFeatured.map((m) => m.id)).toEqual([
+      'mat-bdm-final-demo',
+      'mat-ten-107',
+      'mat-lcrk-110',
+    ]);
+    expect(seededFeatured.map((m) => m.featuredRank)).toEqual([1, 2, 3]);
+
+    // 2. Unauthenticated spectator & authenticated Umpire CANNOT modify featured showcase
+    AuthService.setActiveOfficial(null);
+    await expect(FeaturedService.removeFeaturedMatch('mat-ten-107')).rejects.toThrow(/UNAUTHORIZED/);
+
+    AuthService.setActiveOfficial(DEMO_OFFICIALS.find((o) => o.id === 'off-1')!);
+    await expect(FeaturedService.setPrimaryFeaturedMatch('mat-ten-107')).rejects.toThrow(/UNAUTHORIZED/);
+    await expect(FeaturedService.moveFeaturedMatch('mat-ten-107', 'up')).rejects.toThrow(/UNAUTHORIZED/);
+
+    // 3. Master Admin promotes Cricket Final to Priority 1 (replaces Badminton Final as primary)
+    const admin = DEMO_OFFICIALS.find((o) => o.role === 'super_admin')!;
+    AuthService.setActiveOfficial(admin);
+
+    const promoteRes = await FeaturedService.setPrimaryFeaturedMatch('mat-lcrk-110');
+    expect(promoteRes.ok).toBe(true);
+    const afterPromote = useChampionshipStore.getState().getOrderedFeaturedMatches();
+    expect(afterPromote.map((m) => m.id)).toEqual([
+      'mat-lcrk-110',
+      'mat-bdm-final-demo',
+      'mat-ten-107',
+    ]);
+    expect(afterPromote.map((m) => m.featuredRank)).toEqual([1, 2, 3]);
+
+    // 4. Attempting to feature a 4th match while limit=3 fails cleanly until limit changed or slot freed
+    const overLimitRes = await FeaturedService.featureMatch('mat-tt-102');
+    expect(overLimitRes.ok).toBe(false);
+
+    // 5. Move Priority 2 up -> swaps back with Priority 1 atomically without rank collisions
+    await FeaturedService.moveFeaturedMatch('mat-bdm-final-demo', 'up');
+    expect(useChampionshipStore.getState().getOrderedFeaturedMatches().map((m) => m.id)).toEqual([
+      'mat-bdm-final-demo',
+      'mat-lcrk-110',
+      'mat-ten-107',
+    ]);
+
+    // 6. Remove Tennis SF from featured -> returns to normal live list, does NOT delete match
+    await FeaturedService.removeFeaturedMatch('mat-ten-107');
+    const afterRemove = useChampionshipStore.getState().getOrderedFeaturedMatches();
+    expect(afterRemove.map((m) => m.id)).toEqual(['mat-bdm-final-demo', 'mat-lcrk-110']);
+    const removedMatch = useChampionshipStore.getState().getMatch('mat-ten-107')!;
+    expect(removedMatch.status).toBe('live');
+    expect(removedMatch.isFeatured).toBe(false);
+    expect(removedMatch.featuredRank).toBeNull();
+
+    // 7. Complete Primary Featured match -> removes from active featured WITHOUT inventing a replacement
+    const bdmFinal = useChampionshipStore.getState().getMatch('mat-bdm-final-demo')!;
+    await ScoringService.completeMatch(
+      bdmFinal.id,
+      bdmFinal.participant1.id,
+      `${bdmFinal.participant1.name} wins Championship Gold`
+    );
+    const afterCompletion = useChampionshipStore.getState().getOrderedFeaturedMatches();
+    expect(afterCompletion.map((m) => m.id)).toEqual(['mat-lcrk-110']);
+    expect(afterCompletion[0].featuredRank).toBe(1);
+    expect(useChampionshipStore.getState().getMatch('mat-bdm-final-demo')!.isFeatured).toBe(false);
+
+    // 8. Configurable limit update permits featuring additional live match cleanly
+    await FeaturedService.setMaxFeaturedMatches(4);
+    const addedRes = await FeaturedService.featureMatch('mat-tt-102');
+    expect(addedRes.ok).toBe(true);
+    expect(useChampionshipStore.getState().getOrderedFeaturedMatches().map((m) => m.id)).toEqual([
+      'mat-lcrk-110',
+      'mat-tt-102',
+    ]);
   });
 });
