@@ -21,6 +21,7 @@ import {
   PlayCircle,
   Star,
   AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { AuthService, DEMO_OFFICIALS, OfficialUser, isChampionshipAdmin } from '../../services/auth.service';
@@ -30,9 +31,7 @@ import { isDemoToolsAllowed, isLiveMode } from '../../config/app-mode';
 import { SupabaseDataService } from '../../services/supabaseData.service';
 import { DEMO_SPORTS } from '../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../data/events';
-import { DEMO_CLUBS } from '../../data/clubs';
-import { DEMO_VENUES } from '../../data/venues';
-import { ScoringEngine } from '../../features/scoring/engine/scoring-engine';
+import { QuickMatchModal } from '../../components/match/QuickMatchModal';
 import { AdminFeaturedPanel } from './components/AdminFeaturedPanel';
 import { AdminMatchesPanel } from './components/AdminMatchesPanel';
 import { AdminSportsPanel } from './components/AdminSportsPanel';
@@ -58,32 +57,14 @@ export const AdminDashboard: React.FC = () => {
   const officials = useChampionshipStore((s) => s.officials);
   const auditLogs = useChampionshipStore((s) => s.auditLogs);
   const settings = useChampionshipStore((s) => s.championshipSettings);
-  const addMatch = useChampionshipStore((s) => s.addMatch);
-  const assignOfficialToMatch = useChampionshipStore((s) => s.assignOfficialToMatch);
 
   const [currentUser, setCurrentUser] = useState<OfficialUser | null>(() =>
     AuthService.getCurrentOfficial()
   );
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [adminToast, setAdminToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
-
-  // Match Creation Wizard State
   const [wizardOpen, setWizardOpen] = useState(false);
-  const [wizSportId, setWizSportId] = useState(DEMO_SPORTS[0]?.id || 'badminton');
-  const [wizCategoryId, setWizCategoryId] = useState('');
-  const [wizRound, setWizRound] = useState('Round of 16');
-  const [wizVenueId, setWizVenueId] = useState(DEMO_VENUES[0]?.id || 'venue-asa-airoli');
-  const [wizCourt, setWizCourt] = useState('Court 1');
-  const [wizDate, setWizDate] = useState('2026-12-11T10:00');
-  const [wizP1Name, setWizP1Name] = useState('');
-  const [wizP1Club, setWizP1Club] = useState('asa');
-  const [wizP2Name, setWizP2Name] = useState('');
-  const [wizP2Club, setWizP2Club] = useState('nmsa');
-  const [wizOfficialId, setWizOfficialId] = useState('');
-  const [wizFeatured, setWizFeatured] = useState(false);
-  const [wizardSuccess, setWizardSuccess] = useState(false);
-  const [wizardError, setWizardError] = useState<string | null>(null);
-  const [wizardSubmitting, setWizardSubmitting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     const unsub = AuthService.subscribeAuth((next) => setCurrentUser(next));
@@ -165,131 +146,18 @@ export const AdminDashboard: React.FC = () => {
   const activeOfficialsList = officials.filter(
     (o) => o.isActive !== false && o.role !== 'super_admin' && o.role !== 'admin'
   );
-  const eligibleOfficialsForWiz = activeOfficialsList.filter(
-    (o) => !isLiveMode() || !o.assignedSportIds?.length || o.assignedSportIds.includes(wizSportId)
-  );
-  const dropdownOfficials = eligibleOfficialsForWiz.length > 0 ? eligibleOfficialsForWiz : activeOfficialsList;
-  const resolvedWizOfficialId = dropdownOfficials.some((o) => o.id === wizOfficialId)
-    ? wizOfficialId
-    : dropdownOfficials[0]?.id || '';
-  const availableCategoriesForWiz = DEMO_EVENT_CATEGORIES.filter(
-    (c) => c.sportId === wizSportId
-  );
 
-  const handleCreateMatch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWizardError(null);
-    const cat =
-      DEMO_EVENT_CATEGORIES.find((c) => c.id === wizCategoryId) ||
-      availableCategoriesForWiz[0];
-    const sport = DEMO_SPORTS.find((s) => s.id === wizSportId);
-
-    const newMatchId = `mat-${wizSportId}-${Date.now().toString().slice(-4)}`;
-    const matchNumber = `M-${sport?.code || 'SPT'}-${Math.floor(10 + Math.random() * 90)}`;
-    const p1Id = `ply-${Date.now()}-1`;
-    const p2Id = `ply-${Date.now()}-2`;
-    const isTeamSport =
-      wizSportId === 'football' || wizSportId.includes('cricket') || cat?.type === 'team';
-
-    const initialScoreState = ScoringEngine.getInitialState(wizSportId, { p1Id, p2Id });
-
-    if (isLiveMode()) {
-      setWizardSubmitting(true);
-      try {
-        const created = await SupabaseDataService.createMatchLive({
-          matchNumber,
-          sportId: wizSportId,
-          categoryId: cat?.id || 'cat-badm-01',
-          round: wizRound,
-          venueId: wizVenueId,
-          courtNumber: wizCourt,
-          scheduledTime: wizDate,
-          scoringType: sport?.scoringType || wizSportId,
-          participant1: {
-            id: p1Id,
-            name: wizP1Name || 'Participant 1',
-            clubId: wizP1Club,
-            isTeam: isTeamSport,
-          },
-          participant2: {
-            id: p2Id,
-            name: wizP2Name || 'Participant 2',
-            clubId: wizP2Club,
-            isTeam: isTeamSport,
-          },
-          initialScoreState,
-          assignedOfficialId: resolvedWizOfficialId || undefined,
-        });
-        if (wizFeatured) {
-          await FeaturedService.featureMatch(created.matchId);
-        }
-        setWizardSuccess(true);
-        setTimeout(() => {
-          setWizardSuccess(false);
-          setWizardOpen(false);
-          setWizP1Name('');
-          setWizP2Name('');
-          setWizardError(null);
-          notify(`Created ${created.matchCode} in PostgreSQL and assigned official.`, 'success');
-        }, 800);
-      } catch (err: any) {
-        const message = err?.message || 'Failed to persist new match to Supabase PostgreSQL.';
-        setWizardError(message);
-        notify(message, 'error');
-      } finally {
-        setWizardSubmitting(false);
-      }
-      return;
+  const handleManualSync = async () => {
+    if (!isLiveMode()) return;
+    setSyncing(true);
+    try {
+      await SupabaseDataService.bootstrapLiveChampionship();
+      notify('Synced latest live championship data from PostgreSQL.', 'success');
+    } catch (err: any) {
+      notify(err?.message || 'Failed to sync with PostgreSQL. Check your network connection.', 'error');
+    } finally {
+      setSyncing(false);
     }
-
-    addMatch({
-      id: newMatchId,
-      matchNumber,
-      sportId: wizSportId,
-      categoryId: cat?.id || 'cat-gen',
-      round: wizRound,
-      venueId: wizVenueId,
-      courtCourtNumber: wizCourt,
-      scheduledTime: wizDate,
-      status: 'upcoming',
-      isFeatured: false,
-      featuredRank: null,
-      assignedOfficialId: resolvedWizOfficialId,
-      participant1: {
-        id: p1Id,
-        name: wizP1Name || 'Participant 1',
-        shortName: wizP1Name ? wizP1Name.split(' ')[0] : 'P1',
-        clubId: wizP1Club,
-        isTeam: isTeamSport,
-      },
-      participant2: {
-        id: p2Id,
-        name: wizP2Name || 'Participant 2',
-        shortName: wizP2Name ? wizP2Name.split(' ')[0] : 'P2',
-        clubId: wizP2Club,
-        isTeam: isTeamSport,
-      },
-      score: {
-        type: sport?.type || 'racquet',
-        summaryText: `Scheduled • ${wizCourt}`,
-      },
-      scoreState: initialScoreState,
-      scoreHistory: [],
-      lastUpdated: 'Just created',
-    });
-
-    if (resolvedWizOfficialId) {
-      assignOfficialToMatch(newMatchId, resolvedWizOfficialId, currentUser?.name || 'Admin');
-    }
-
-    setWizardSuccess(true);
-    setTimeout(() => {
-      setWizardSuccess(false);
-      setWizardOpen(false);
-      setWizP1Name('');
-      setWizP2Name('');
-      notify(`Created ${matchNumber} and assigned official.`);
-    }, 1000);
   };
 
   const handleSignOut = async () => {
@@ -328,11 +196,22 @@ export const AdminDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setWizardOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-[#FF0000] hover:bg-red-700 text-white font-black uppercase text-xs tracking-wider"
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] bg-[#FF0000] hover:bg-red-700 text-white font-black uppercase text-xs tracking-wider"
               >
                 <PlusCircle className="w-4 h-4" />
-                <span>Create Match</span>
+                <span>+ QUICK CREATE MATCH</span>
               </button>
+              {isLiveMode() && (
+                <button
+                  type="button"
+                  onClick={() => void handleManualSync()}
+                  disabled={syncing}
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] bg-[#1C1C1C] hover:bg-[#252525] border border-[#2D2D2D] text-xs font-bold uppercase text-[#E2E2E2] disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-[#FF0000] ${syncing ? 'animate-spin' : ''}`} />
+                  <span>{syncing ? 'Syncing...' : 'Refresh'}</span>
+                </button>
+              )}
               <Link
                 to="/officials/dashboard"
                 className="inline-flex items-center gap-2 px-3.5 py-2 bg-[#1C1C1C] hover:bg-[#252525] text-[#E2E2E2] border border-[#2D2D2D] text-xs font-bold uppercase"
@@ -628,241 +507,12 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Match Creation Wizard Modal */}
-      {wizardOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
-          <div className="relative w-full max-w-2xl bg-[#0F0F0F] border border-[#292929] p-6 md:p-8 space-y-5">
-            <div className="flex items-center justify-between border-b border-[#222222] pb-4">
-              <div>
-                <h3 className="text-lg font-condensed font-black uppercase text-white">
-                  Create Championship Match
-                </h3>
-                <p className="text-xs text-[#A1A1AA]">
-                  Schedule fixture, affiliate clubs, and assign certified match umpire
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setWizardOpen(false)}
-                className="text-[#71717A] hover:text-white text-sm"
-              >
-                ✕
-              </button>
-            </div>
-
-            {wizardSuccess ? (
-              <div className="py-10 text-center space-y-2">
-                <CheckCircle className="w-10 h-10 text-green-400 mx-auto" />
-                <h4 className="text-lg font-bold text-white">Match Scheduled!</h4>
-              </div>
-            ) : (
-              <form onSubmit={handleCreateMatch} className="space-y-4 text-xs">
-                {wizardError && (
-                  <div className="p-3 bg-red-950/80 border border-red-600 text-red-200 text-xs font-bold flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-[#FF0000] flex-shrink-0" />
-                    <span>{wizardError}</span>
-                  </div>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">Sport</label>
-                    <select
-                      value={wizSportId}
-                      onChange={(e) => {
-                        setWizSportId(e.target.value);
-                        const firstCat = DEMO_EVENT_CATEGORIES.find(
-                          (c) => c.sportId === e.target.value
-                        );
-                        setWizCategoryId(firstCat?.id || '');
-                      }}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white"
-                      required
-                    >
-                      {DEMO_SPORTS.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                      Category
-                    </label>
-                    <select
-                      value={wizCategoryId || availableCategoriesForWiz[0]?.id}
-                      onChange={(e) => setWizCategoryId(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white"
-                      required
-                    >
-                      {availableCategoriesForWiz.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                      Participant 1
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Participant / Team 1 Name"
-                      value={wizP1Name}
-                      onChange={(e) => setWizP1Name(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white mb-2"
-                      required
-                    />
-                    <select
-                      value={wizP1Club}
-                      onChange={(e) => setWizP1Club(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-1.5 text-white"
-                    >
-                      {DEMO_CLUBS.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                      Participant 2
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Participant / Team 2 Name"
-                      value={wizP2Name}
-                      onChange={(e) => setWizP2Name(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white mb-2"
-                      required
-                    />
-                    <select
-                      value={wizP2Club}
-                      onChange={(e) => setWizP2Club(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-1.5 text-white"
-                    >
-                      {DEMO_CLUBS.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">Venue</label>
-                    <select
-                      value={wizVenueId}
-                      onChange={(e) => setWizVenueId(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white"
-                    >
-                      {DEMO_VENUES.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                      Court / Pitch
-                    </label>
-                    <input
-                      type="text"
-                      value={wizCourt}
-                      onChange={(e) => setWizCourt(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                      Scheduled Time
-                    </label>
-                    <input
-                      type="datetime-local"
-                      value={wizDate}
-                      onChange={(e) => setWizDate(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                      Assign Umpire
-                    </label>
-                    <select
-                      value={resolvedWizOfficialId}
-                      onChange={(e) => setWizOfficialId(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white"
-                    >
-                      {dropdownOfficials.length === 0 && (
-                        <option value="">No Active Umpires Provisioned (Create Unassigned)</option>
-                      )}
-                      {dropdownOfficials.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.name} ({o.role})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-[#A1A1AA] uppercase block mb-1">Round</label>
-                    <select
-                      value={wizRound}
-                      onChange={(e) => setWizRound(e.target.value)}
-                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white"
-                    >
-                      <option>Round of 32</option>
-                      <option>Round of 16</option>
-                      <option>Quarter-Final</option>
-                      <option>Semi-Final</option>
-                      <option>Championship Final</option>
-                    </select>
-                  </div>
-
-                  <div className="flex items-end pb-2">
-                    <label className="flex items-center gap-2 text-white cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={wizFeatured}
-                        onChange={(e) => setWizFeatured(e.target.checked)}
-                      />
-                      <span>Feature match in LIVE NOW spotlight</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-3 pt-4 border-t border-[#222222]">
-                  <button
-                    type="button"
-                    onClick={() => setWizardOpen(false)}
-                    className="px-4 py-2 bg-[#1C1C1C] text-[#A1A1AA] font-bold uppercase"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={wizardSubmitting}
-                    className="px-5 py-2 bg-[#FF0000] hover:bg-red-700 text-white font-black uppercase disabled:opacity-50"
-                  >
-                    {wizardSubmitting ? 'Creating...' : 'Create & Assign Match'}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
+      <QuickMatchModal
+        isOpen={wizardOpen}
+        onClose={() => setWizardOpen(false)}
+        onNotify={notify}
+        canFeature
+      />
     </div>
   );
 };

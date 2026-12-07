@@ -92,7 +92,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
     }
   });
 
-  it('verifies all 9 SQL migrations and catalog/test seeds are clean and free of fixed schema bugs', () => {
+  it('verifies all 10 SQL migrations and catalog/test seeds are clean and free of fixed schema bugs', () => {
     const mDir = path.resolve('supabase/migrations');
     const files = fs.readdirSync(mDir).sort();
     expect(files).toEqual([
@@ -105,6 +105,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
       '20261206000007_featured_priority.sql',
       '20261206000008_complete_live_integration.sql',
       '20261206000009_five_role_rbac.sql',
+      '20261207000010_on_the_spot_match_ops.sql',
     ]);
 
     const sql006 = fs.readFileSync(path.join(mDir, '20261206000006_phase3_operations.sql'), 'utf8');

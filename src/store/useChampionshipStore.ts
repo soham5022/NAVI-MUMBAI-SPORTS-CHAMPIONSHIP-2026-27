@@ -206,6 +206,13 @@ interface ChampionshipStoreState {
     courtNumber?: string,
     actor?: string
   ) => void;
+  linkMatchToBracket: (
+    matchId: string,
+    bracketNodeId?: string,
+    nextMatchId?: string,
+    nextMatchSlot?: 'p1' | 'p2',
+    actor?: string
+  ) => void;
   cancelMatch: (matchId: string, reason: string, actor?: string) => void;
   assignOfficialToMatch: (matchId: string, officialId: string, actor?: string) => void;
   createOfficial: (
@@ -1748,6 +1755,36 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
           summary: `Rescheduled match ${matchId} to ${scheduledTime} (${courtNumber || venueId}).`,
         });
 
+        broadcastAll({ matches: updatedMatches, auditLogs: nextLogs });
+        return { matches: updatedMatches, auditLogs: nextLogs };
+      });
+    },
+
+    linkMatchToBracket: (
+      matchId,
+      bracketNodeId,
+      nextMatchId,
+      nextMatchSlot,
+      actor = 'Master Admin'
+    ) => {
+      set((state) => {
+        const updatedMatches = state.matches.map((m) => {
+          if (m.id !== matchId) return m;
+          return {
+            ...m,
+            bracketNodeId: bracketNodeId || undefined,
+            nextMatchId: nextMatchId || undefined,
+            nextMatchSlot: nextMatchSlot || undefined,
+            lastUpdated: 'Bracket linked just now',
+          };
+        });
+        const nextLogs = prependAuditEntry(state.auditLogs, {
+          actor,
+          action: 'link_match_to_bracket',
+          entityType: 'match',
+          entityId: matchId,
+          summary: `Linked match ${matchId} to bracket node ${bracketNodeId || 'N/A'}.`,
+        });
         broadcastAll({ matches: updatedMatches, auditLogs: nextLogs });
         return { matches: updatedMatches, auditLogs: nextLogs };
       });

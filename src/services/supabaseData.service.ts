@@ -558,17 +558,25 @@ export class SupabaseDataService {
     round: string;
     venueId: string;
     courtNumber: string;
-    scheduledTime: string;
+    scheduledTime?: string;
     scoringType: string;
     participant1: { id: string; name: string; clubId: string; isTeam: boolean; seed?: number };
     participant2: { id: string; name: string; clubId: string; isTeam: boolean; seed?: number };
     initialScoreState: any;
     assignedOfficialId?: string;
     bracketNodeId?: string;
-  }): Promise<{ matchId: string; matchCode: string }> {
+    nextMatchId?: string;
+    nextMatchSlot?: 1 | 2;
+    startNow?: boolean;
+  }): Promise<{ matchId: string; matchCode: string; status: string }> {
     const supabase = requireSupabaseClient();
     const eventUuid = this.resolveEventUuid(input.categoryId);
     const officialUuid = this.assertOptionalUuid(input.assignedOfficialId, 'official');
+    const nextMatchUuid = this.assertOptionalUuid(input.nextMatchId, 'match');
+    const scheduledIso =
+      input.scheduledTime && !Number.isNaN(new Date(input.scheduledTime).getTime())
+        ? new Date(input.scheduledTime).toISOString()
+        : null;
 
     const { data, error } = await supabase.rpc('rpc_create_match', {
       p_championship_id: this.getChampionshipId(),
@@ -578,19 +586,47 @@ export class SupabaseDataService {
       p_venue_id: input.venueId,
       p_court_number: input.courtNumber,
       p_round: input.round,
-      p_scheduled_start: new Date(input.scheduledTime).toISOString(),
+      p_scheduled_start: scheduledIso,
       p_scoring_type: input.scoringType,
       p_p1: input.participant1,
       p_p2: input.participant2,
       p_initial_score_state: input.initialScoreState,
       p_official_user_id: officialUuid,
       p_bracket_node_id: input.bracketNodeId || null,
+      p_next_match_id: nextMatchUuid,
+      p_next_match_slot: input.nextMatchSlot ?? null,
       p_is_demo: false,
+      p_start_now: Boolean(input.startNow),
     });
 
     if (error) throw new Error(error.message);
     await this.bootstrapLiveChampionship();
-    return { matchId: data.match_id, matchCode: data.match_code };
+    return {
+      matchId: data.match_id,
+      matchCode: data.match_code,
+      status: data.status || (input.startNow ? 'live' : 'scheduled'),
+    };
+  }
+
+  public static async linkMatchToBracketLive(params: {
+    matchId: string;
+    bracketNodeId?: string;
+    nextMatchId?: string;
+    nextMatchSlot?: 1 | 2;
+  }): Promise<void> {
+    const supabase = requireSupabaseClient();
+    const matchUuid = this.assertOptionalUuid(params.matchId, 'match');
+    if (!matchUuid) throw new Error('INVALID_MATCH_ID: Match UUID is required.');
+    const nextMatchUuid = this.assertOptionalUuid(params.nextMatchId, 'next_match');
+
+    const { error } = await supabase.rpc('rpc_link_match_to_bracket', {
+      p_match_id: matchUuid,
+      p_bracket_node_id: params.bracketNodeId || null,
+      p_next_match_id: nextMatchUuid,
+      p_next_match_slot: params.nextMatchSlot ?? null,
+    });
+    if (error) throw new Error(error.message);
+    await this.bootstrapLiveChampionship();
   }
 
   public static async assignUmpireLive(matchId: string, officialUserId: string): Promise<void> {

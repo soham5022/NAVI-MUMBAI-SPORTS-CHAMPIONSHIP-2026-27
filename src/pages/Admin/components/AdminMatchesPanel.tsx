@@ -4,7 +4,7 @@
 
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Star, GitBranch, Calendar, XCircle, PlayCircle, PlusCircle } from 'lucide-react';
+import { Star, GitBranch, Calendar, XCircle, PlayCircle, PlusCircle, Link2 } from 'lucide-react';
 import { useChampionshipStore } from '../../../store/useChampionshipStore';
 import { FeaturedService } from '../../../services/featured.service';
 import { SupabaseDataService } from '../../../services/supabaseData.service';
@@ -16,6 +16,7 @@ import { DEMO_CLUBS } from '../../../data/clubs';
 import { DEMO_EVENT_CATEGORIES } from '../../../data/events';
 import { DEMO_VENUES } from '../../../data/venues';
 import { DrawMode } from '../../../features/knockout/knockout-engine';
+import { isMatchAwaitingNextRound } from '../../../utils/fixtureValidation';
 
 interface AdminMatchesPanelProps {
   onOpenWizard: () => void;
@@ -32,6 +33,7 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
   const assignOfficialToMatch = useChampionshipStore((s) => s.assignOfficialToMatch);
   const rescheduleMatch = useChampionshipStore((s) => s.rescheduleMatch);
   const cancelMatch = useChampionshipStore((s) => s.cancelMatch);
+  const linkMatchToBracket = useChampionshipStore((s) => s.linkMatchToBracket);
 
   // Bracket Generator State
   const [brkSportId, setBrkSportId] = useState('badminton');
@@ -48,6 +50,12 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
   const [newTime, setNewTime] = useState('2026-12-12T10:30');
   const [newVenue, setNewVenue] = useState(DEMO_VENUES[0]?.id || 'venue-asa-airoli');
   const [newCourt, setNewCourt] = useState('Court 1');
+
+  // Link to Bracket Inline State
+  const [linkMatchId, setLinkMatchId] = useState<string | null>(null);
+  const [linkNodeId, setLinkNodeId] = useState('');
+  const [linkNextMatchId, setLinkNextMatchId] = useState('');
+  const [linkNextSlot, setLinkNextSlot] = useState<1 | 2>(1);
 
   const activeOfficials = officials.filter((o) => o.isActive !== false && o.role !== 'super_admin');
   const bracketCats = DEMO_EVENT_CATEGORIES.filter((c) => c.sportId === brkSportId);
@@ -69,18 +77,21 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
         const players = useChampionshipStore
           .getState()
           .players.filter((p) => p.registeredCategoryIds.includes(brkCategoryId));
+        if (players.length < 2) {
+          onNotify(
+            `At least 2 registered players in ${catName} are required to generate a Live bracket. You can still create matches on-the-spot without a bracket.`
+          );
+          return;
+        }
         const sport = DEMO_SPORTS.find((s) => s.id === brkSportId);
-        const roster =
-          players.length >= 2
-            ? players.slice(0, brkCount).map((p, idx) => ({
-                id: p.id,
-                name: p.displayName || p.fullName,
-                clubId: p.clubId,
-                clubName: DEMO_CLUBS.find((c) => c.id === p.clubId)?.name || p.clubId.toUpperCase(),
-                seed: idx + 1,
-                isTeam: false,
-              }))
-            : getCategoryRoster(brkSportId, brkCategoryId, brkCount);
+        const roster = players.slice(0, brkCount).map((p, idx) => ({
+          id: p.id,
+          name: p.displayName || p.fullName,
+          clubId: p.clubId,
+          clubName: DEMO_CLUBS.find((c) => c.id === p.clubId)?.name || p.clubId.toUpperCase(),
+          seed: idx + 1,
+          isTeam: false,
+        }));
         const newBracket = generateKnockoutBracket({
           sportId: brkSportId,
           categoryId: brkCategoryId,
@@ -125,10 +136,10 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
         <button
           type="button"
           onClick={onOpenWizard}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#FF0000] hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider"
+          className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] bg-[#FF0000] hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider"
         >
           <PlusCircle className="w-4 h-4" />
-          New Match
+          + QUICK CREATE MATCH
         </button>
       </div>
 
@@ -297,6 +308,86 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
         </div>
       )}
 
+      {/* Link Match to Bracket Inline Drawer */}
+      {linkMatchId && (
+        <div className="bg-[#121212] border border-[#FF0000] p-4 space-y-3 text-xs">
+          <div className="font-bold text-white uppercase">
+            Link Match to Approved Knockout Bracket
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              value={linkNodeId}
+              onChange={(e) => setLinkNodeId(e.target.value)}
+              placeholder="Bracket Node ID (optional, e.g. QF-1)"
+              className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+            />
+            <select
+              value={linkNextMatchId}
+              onChange={(e) => setLinkNextMatchId(e.target.value)}
+              className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+            >
+              <option value="">No Next-Round Match Linked</option>
+              {matches
+                .filter((m) => m.id !== linkMatchId && m.status !== 'cancelled')
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.matchNumber} • {m.round} ({m.participant1.name} vs {m.participant2.name})
+                  </option>
+                ))}
+            </select>
+            <select
+              value={linkNextSlot}
+              onChange={(e) => setLinkNextSlot(Number(e.target.value) === 2 ? 2 : 1)}
+              className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
+            >
+              <option value={1}>Advance Winner to Slot 1</option>
+              <option value={2}>Advance Winner to Slot 2</option>
+            </select>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                if (isLiveMode()) {
+                  try {
+                    await SupabaseDataService.linkMatchToBracketLive({
+                      matchId: linkMatchId,
+                      bracketNodeId: linkNodeId || undefined,
+                      nextMatchId: linkNextMatchId || undefined,
+                      nextMatchSlot: linkNextMatchId ? linkNextSlot : undefined,
+                    });
+                    onNotify('Linked match to bracket in PostgreSQL.');
+                    setLinkMatchId(null);
+                  } catch (err: any) {
+                    onNotify(err?.message || 'Failed to link match to bracket.');
+                  }
+                  return;
+                }
+                linkMatchToBracket(
+                  linkMatchId,
+                  linkNodeId || undefined,
+                  linkNextMatchId || undefined,
+                  linkNextMatchId ? (linkNextSlot === 2 ? 'p2' : 'p1') : undefined
+                );
+                onNotify('Linked match to bracket.');
+                setLinkMatchId(null);
+              }}
+              className="px-4 py-2 bg-[#FF0000] text-white font-bold uppercase"
+            >
+              Save Bracket Link
+            </button>
+            <button
+              type="button"
+              onClick={() => setLinkMatchId(null)}
+              className="px-4 py-2 bg-[#1D1D1D] text-[#A1A1AA] font-bold uppercase"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Matches Operations Table */}
       <div className="bg-[#0F0F0F] border border-[#292929] overflow-x-auto">
         <table className="w-full text-left text-xs border-collapse">
@@ -403,6 +494,11 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
                     >
                       {match.status}
                     </span>
+                    {isMatchAwaitingNextRound(match) && (
+                      <div className="mt-1 text-[10px] font-mono text-amber-400">
+                        Awaiting Next-Round Fixture
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                     <Link
@@ -419,6 +515,19 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
                     >
                       <Calendar className="w-3 h-3" />
                       Schedule
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkMatchId(match.id);
+                        setLinkNodeId(match.bracketNodeId || '');
+                        setLinkNextMatchId(match.nextMatchId || '');
+                        setLinkNextSlot(match.nextMatchSlot === 'p2' ? 2 : 1);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1B1B1B] hover:bg-[#262626] border border-[#333333] text-[#E2E2E2]"
+                    >
+                      <Link2 className="w-3 h-3" />
+                      Bracket
                     </button>
                     {match.status !== 'completed' && match.status !== 'cancelled' && (
                       <button
