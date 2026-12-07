@@ -15,6 +15,8 @@ export type MatchLifecycleStatus =
 
 export type OfficialRole =
   | 'super_admin'
+  | 'admin'
+  | 'chief_referee'
   | 'referee'
   | 'umpire'
   | 'timekeeper'

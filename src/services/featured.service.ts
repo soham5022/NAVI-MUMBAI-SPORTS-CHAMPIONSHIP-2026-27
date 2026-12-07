@@ -7,18 +7,18 @@
 import { isLiveMode } from '../config/app-mode';
 import { requireSupabaseClient } from '../lib/supabase';
 import { useChampionshipStore } from '../store/useChampionshipStore';
-import { AuthService } from './auth.service';
+import { AuthService, isChampionshipAdmin } from './auth.service';
 import { SupabaseDataService } from './supabaseData.service';
 
 export class FeaturedService {
   private static assertMasterAdmin() {
     const official = AuthService.getCurrentOfficial();
-    if (!official || official.isActive === false || official.role !== 'super_admin') {
+    if (!isChampionshipAdmin(official)) {
       throw new Error(
-        'UNAUTHORIZED: Only an authenticated Master Admin can modify featured match showcase selection.'
+        'UNAUTHORIZED: Only an authenticated Master Admin or SPORTXTREME Admin can modify featured match showcase selection.'
       );
     }
-    return official;
+    return official!;
   }
 
   public static async featureMatch(matchId: string): Promise<{ ok: boolean; message: string }> {

@@ -23,7 +23,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
-import { AuthService, DEMO_OFFICIALS, OfficialUser } from '../../services/auth.service';
+import { AuthService, DEMO_OFFICIALS, OfficialUser, isChampionshipAdmin } from '../../services/auth.service';
 import { FeaturedService } from '../../services/featured.service';
 import { BRANDING } from '../../config/branding';
 import { isDemoToolsAllowed, isLiveMode } from '../../config/app-mode';
@@ -98,8 +98,8 @@ export const AdminDashboard: React.FC = () => {
     setTimeout(() => setAdminToast(null), 5000);
   };
 
-  // Master Admin Authorization Check
-  const isSuperAdmin = currentUser?.role === 'super_admin' && currentUser?.isActive !== false;
+  // Master Admin / SPORTXTREME Admin Authorization Check
+  const isSuperAdmin = isChampionshipAdmin(currentUser);
   const liveMode = isLiveMode();
 
   if (!isSuperAdmin) {
@@ -163,7 +163,7 @@ export const AdminDashboard: React.FC = () => {
     ['completed', 'walkover', 'withdrawal'].includes(m.status)
   );
   const activeOfficialsList = officials.filter(
-    (o) => o.isActive !== false && o.role !== 'super_admin'
+    (o) => o.isActive !== false && o.role !== 'super_admin' && o.role !== 'admin'
   );
   const eligibleOfficialsForWiz = activeOfficialsList.filter(
     (o) => !isLiveMode() || !o.assignedSportIds?.length || o.assignedSportIds.includes(wizSportId)
@@ -279,7 +279,7 @@ export const AdminDashboard: React.FC = () => {
     });
 
     if (resolvedWizOfficialId) {
-      assignOfficialToMatch(newMatchId, resolvedWizOfficialId, currentUser.name);
+      assignOfficialToMatch(newMatchId, resolvedWizOfficialId, currentUser?.name || 'Admin');
     }
 
     setWizardSuccess(true);
@@ -312,7 +312,7 @@ export const AdminDashboard: React.FC = () => {
               <div className="border-l border-[#262626] pl-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 bg-[#FF0000]/20 text-[#FF0000] text-[11px] font-bold font-mono tracking-wider border border-[#FF0000]/40">
-                    MASTER ADMIN
+                    {currentUser?.role === 'super_admin' ? 'DEVELOPER / OWNER' : 'SPORTXTREME ADMIN'}
                   </span>
                   <span className="text-xs text-[#71717A] font-mono">
                     Managed by SPORTXTREME EVENTS • {liveMode ? 'LIVE SUPABASE' : 'DEMO OPERATIONS'}

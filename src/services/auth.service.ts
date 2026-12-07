@@ -19,6 +19,32 @@ export interface OfficialUser {
   isActive?: boolean;
 }
 
+export function isDeveloperOwner(official: OfficialUser | null | undefined): boolean {
+  return Boolean(official && official.isActive !== false && official.role === 'super_admin');
+}
+
+export function isChampionshipAdmin(official: OfficialUser | null | undefined): boolean {
+  return Boolean(
+    official &&
+      official.isActive !== false &&
+      (official.role === 'super_admin' || official.role === 'admin')
+  );
+}
+
+export function isChiefReferee(official: OfficialUser | null | undefined): boolean {
+  return Boolean(official && official.isActive !== false && official.role === 'chief_referee');
+}
+
+export function canManageFixtures(official: OfficialUser | null | undefined): boolean {
+  return isChampionshipAdmin(official) || isChiefReferee(official);
+}
+
+export function getDefaultRouteForRole(role: OfficialRole | string | undefined): string {
+  if (role === 'super_admin' || role === 'admin') return '/admin';
+  if (role === 'chief_referee') return '/chief-referee';
+  return '/officials/dashboard';
+}
+
 export const DEMO_OFFICIALS: OfficialUser[] = [
   {
     id: 'off-1',
@@ -287,7 +313,7 @@ export class AuthService {
    */
   public static setActiveOfficial(official: OfficialUser | null): void {
     this.liveSessionUser = isLiveMode() ? official : this.liveSessionUser;
-    if (typeof localStorage !== 'undefined') {
+    if (!isLiveMode() && typeof localStorage !== 'undefined') {
       if (official) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(official));
       } else {
@@ -370,25 +396,26 @@ export class AuthService {
 
   public static isAssignedToMatch(official: OfficialUser | null, matchId: string): boolean {
     if (!official || official.isActive === false) return false;
-    if (official.role === 'super_admin') return true;
+    if (isChampionshipAdmin(official)) return true;
     return official.assignedMatchIds.includes(matchId);
   }
 
   public static isAuthorizedForSport(official: OfficialUser | null, sportId: string): boolean {
     if (!official || official.isActive === false) return false;
-    if (official.role === 'super_admin') return true;
+    if (isChampionshipAdmin(official)) return true;
     return (official.assignedSportIds || []).includes(sportId);
   }
 
   /**
-   * Strict Dual Guard: enforces active account + assigned sport + optional category scope + assigned match
+   * Strict Dual Guard: enforces active account + assigned sport + optional category scope + assigned match.
+   * Chief Referee cannot alter scores directly unless separately assigned both sport + match.
    */
   public static isAuthorizedForMatch(
     official: OfficialUser | null,
     match: { id: string; sportId: string; categoryId?: string; assignedOfficialId?: string } | null | undefined
   ): boolean {
     if (!official || !match || official.isActive === false) return false;
-    if (official.role === 'super_admin') return true;
+    if (isChampionshipAdmin(official)) return true;
 
     const assignedSports = official.assignedSportIds || [];
     if (!assignedSports.includes(match.sportId)) {

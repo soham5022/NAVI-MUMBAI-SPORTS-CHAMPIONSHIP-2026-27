@@ -7,7 +7,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
-import { AuthService, OfficialUser } from '../../services/auth.service';
+import { AuthService, OfficialUser, getDefaultRouteForRole, isChampionshipAdmin, isChiefReferee } from '../../services/auth.service';
 import { BRANDING } from '../../config/branding';
 import { RegistrationModal } from '../common/RegistrationModal';
 import {
@@ -227,9 +227,7 @@ export const Navbar: React.FC = () => {
               <Link
                 to={
                   activeOfficial
-                    ? activeOfficial.role === 'super_admin'
-                      ? '/admin'
-                      : '/officials/dashboard'
+                    ? getDefaultRouteForRole(activeOfficial.role)
                     : '/officials'
                 }
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#171717] hover:bg-[#202020] text-[#E2E2E2] hover:text-white border border-[#292929] text-xs sm:text-sm font-medium whitespace-nowrap transition-colors"
@@ -237,9 +235,13 @@ export const Navbar: React.FC = () => {
                 <UserCheck className="w-4 h-4 text-[#FF0000]" />
                 <span>
                   {activeOfficial
-                    ? activeOfficial.role === 'super_admin'
-                      ? 'Master Admin'
-                      : 'My Matches'
+                    ? isChampionshipAdmin(activeOfficial)
+                      ? activeOfficial.role === 'super_admin'
+                        ? 'Owner Console'
+                        : 'Admin Console'
+                      : isChiefReferee(activeOfficial)
+                        ? 'Head Umpire'
+                        : 'My Matches'
                     : 'Officials Login'}
                 </span>
               </Link>

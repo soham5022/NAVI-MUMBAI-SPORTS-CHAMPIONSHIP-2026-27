@@ -7,7 +7,7 @@ import { requireSupabaseClient } from '../lib/supabase';
 import { isLiveMode } from '../config/app-mode';
 import { ScoringEngine } from '../features/scoring/engine/scoring-engine';
 import { useChampionshipStore } from '../store/useChampionshipStore';
-import { AuthService } from './auth.service';
+import { AuthService, isChampionshipAdmin } from './auth.service';
 import { SupabaseDataService } from './supabaseData.service';
 import { MatchResultType } from '../types';
 
@@ -292,9 +292,9 @@ export class ScoringService {
     const idempotencyKey = this.generateIdempotencyKey();
     const { official, store, match } = this.assertMatchAuthorization(matchId);
 
-    if (FINALIZED_STATUSES.has(match.status) && official.role !== 'super_admin') {
+    if (FINALIZED_STATUSES.has(match.status) && !isChampionshipAdmin(official)) {
       throw new Error(
-        'FINALIZED_LOCK: Match is finalized. Only Master Admin can modify a confirmed result.'
+        'FINALIZED_LOCK: Match is finalized. Only Admin / Owner can modify a confirmed result.'
       );
     }
 

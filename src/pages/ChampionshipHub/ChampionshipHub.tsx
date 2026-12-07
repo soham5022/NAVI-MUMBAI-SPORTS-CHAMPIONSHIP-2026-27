@@ -18,6 +18,7 @@ import { DEMO_CLUBS } from '../../data/clubs';
 import { DEMO_VENUES } from '../../data/venues';
 import { getCategoryRoster } from '../../data/brackets';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
+import { isDemoMode } from '../../config/app-mode';
 import { generateKnockoutBracket } from '../../features/knockout/knockout-engine';
 import { KnockoutBracketViewer } from '../../features/knockout/components/KnockoutBracketViewer';
 import { Match } from '../../types';
@@ -149,6 +150,7 @@ export const ChampionshipHub: React.FC = () => {
 
   const previewBracket = useMemo(() => {
     if (brackets[activeCategoryId]) return brackets[activeCategoryId];
+    if (!isDemoMode()) return null;
     const sport = DEMO_SPORTS.find((s) => s.id === selectedSportId);
     const roster = getCategoryRoster(selectedSportId, activeCategoryId, 8);
     return generateKnockoutBracket({
@@ -846,7 +848,13 @@ export const ChampionshipHub: React.FC = () => {
         </div>
 
         {/* Dynamic Knockout Progression Preview */}
-        <KnockoutBracketViewer bracket={previewBracket} compactPreview />
+        {previewBracket ? (
+          <KnockoutBracketViewer bracket={previewBracket} compactPreview />
+        ) : (
+          <div className="p-8 bg-[#141414] border border-[#292929] text-center text-sm text-[#A1A1AA] font-mono">
+            Official knockout draw for this category has not been published yet.
+          </div>
+        )}
       </section>
     </div>
   );

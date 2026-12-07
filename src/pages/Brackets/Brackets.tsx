@@ -11,6 +11,7 @@ import { DEMO_SPORTS } from '../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { getCategoryRoster } from '../../data/brackets';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
+import { isDemoMode } from '../../config/app-mode';
 import { DrawMode, generateKnockoutBracket } from '../../features/knockout/knockout-engine';
 import { KnockoutBracketViewer } from '../../features/knockout/components/KnockoutBracketViewer';
 import { UniversalScoreboard } from '../../features/scoring/components/scoreboard/UniversalScoreboard';
@@ -59,11 +60,12 @@ export const Brackets: React.FC = () => {
 
   const ruleConfig = getCategoryRuleConfig(activeSport.id, activeCategory.id);
 
-  // Active bracket from store OR dynamically previewed category-isolated draw
+  // Active bracket from store OR dynamically previewed Demo draw (Demo Mode only)
   const activeBracket = useMemo(() => {
     if (brackets[activeCategory.id]) {
       return brackets[activeCategory.id];
     }
+    if (!isDemoMode()) return null;
     const roster = getCategoryRoster(activeSport.id, activeCategory.id, 8);
     return generateKnockoutBracket({
       sportId: activeSport.id,
@@ -173,8 +175,8 @@ export const Brackets: React.FC = () => {
           </select>
         </div>
 
-        {/* Interactive Demo Draw Regenerator (Testing Seeded / Random / BYE Counts) */}
-        {!isPerformanceSport && (
+        {/* Interactive Demo Draw Regenerator (Demo Mode only) */}
+        {isDemoMode() && !isPerformanceSport && (
           <div className="lg:col-span-7 flex flex-wrap items-end gap-3 bg-[#0D0D0D] border border-[#242424] p-3.5">
             <div className="space-y-1">
               <span className="text-[10px] font-mono uppercase text-[#A1A1AA] block">
@@ -228,7 +230,7 @@ export const Brackets: React.FC = () => {
             <strong className="text-[#E2E2E2]">{ruleConfig.configLabel}:</strong> {ruleConfig.notes}
           </span>
         </div>
-        {!brackets[activeCategory.id] && !isPerformanceSport && (
+        {isDemoMode() && !brackets[activeCategory.id] && !isPerformanceSport && (
           <span className="font-mono text-[11px] text-amber-400">
             Showing dynamic category preview • Click &ldquo;Generate Category Draw&rdquo; to lock matches into Demo Store
           </span>
@@ -285,8 +287,12 @@ export const Brackets: React.FC = () => {
             )}
           </div>
         </div>
-      ) : (
+      ) : activeBracket ? (
         <KnockoutBracketViewer bracket={activeBracket} />
+      ) : (
+        <div className="p-8 bg-[#0D0D0D] border border-[#292929] text-center text-sm text-[#A1A1AA] font-mono">
+          No official knockout bracket has been published yet for {activeCategory.name}.
+        </div>
       )}
     </div>
   );

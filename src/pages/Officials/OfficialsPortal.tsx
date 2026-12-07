@@ -17,7 +17,14 @@ import {
   ArrowRight,
   KeyRound,
 } from 'lucide-react';
-import { AuthService, DEMO_OFFICIALS, OfficialUser } from '../../services/auth.service';
+import {
+  AuthService,
+  DEMO_OFFICIALS,
+  OfficialUser,
+  getDefaultRouteForRole,
+  isChampionshipAdmin,
+  isChiefReferee,
+} from '../../services/auth.service';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { isDemoToolsAllowed, isLiveMode } from '../../config/app-mode';
 import { BRANDING } from '../../config/branding';
@@ -50,11 +57,7 @@ export const OfficialsPortal: React.FC = () => {
     try {
       const signedIn = await AuthService.loginOfficial(email, password);
       setCurrentOfficial(signedIn);
-      if (signedIn.role === 'super_admin') {
-        navigate('/admin');
-      } else {
-        navigate('/officials/dashboard');
-      }
+      navigate(getDefaultRouteForRole(signedIn.role));
     } catch (err: any) {
       setErrorMsg(err?.message || 'Sign in failed. Verify your credentials and account status.');
     } finally {
@@ -144,7 +147,7 @@ export const OfficialsPortal: React.FC = () => {
               </button>
             </div>
 
-            {currentOfficial.role !== 'super_admin' && (
+            {!isChampionshipAdmin(currentOfficial) && !isChiefReferee(currentOfficial) && (
               <div className="space-y-2">
                 <span className="text-xs font-mono uppercase tracking-wider text-[#A1A1AA]">
                   Assigned Sports Scope
@@ -172,23 +175,38 @@ export const OfficialsPortal: React.FC = () => {
             )}
 
             <div className="flex flex-wrap gap-3">
+              {isChampionshipAdmin(currentOfficial) && (
+                <Link
+                  to="/admin"
+                  className="inline-flex items-center gap-2 px-6 py-3 bg-[#FF0000] hover:bg-red-700 text-white text-sm font-black uppercase tracking-wider transition-colors"
+                >
+                  <Shield className="w-4 h-4" />
+                  Open Admin Dashboard
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              )}
+              {isChiefReferee(currentOfficial) && (
+                <Link
+                  to="/chief-referee"
+                  className="inline-flex items-center gap-2 px-6 py-3 bg-[#FF0000] hover:bg-red-700 text-white text-sm font-black uppercase tracking-wider transition-colors"
+                >
+                  <Shield className="w-4 h-4" />
+                  Open Head Umpire Dashboard
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              )}
               <Link
                 to="/officials/dashboard"
-                className="inline-flex items-center gap-2 px-6 py-3 bg-[#FF0000] hover:bg-red-700 text-white text-sm font-black uppercase tracking-wider transition-colors"
+                className={`inline-flex items-center gap-2 px-6 py-3 text-sm font-black uppercase tracking-wider transition-colors ${
+                  isChampionshipAdmin(currentOfficial) || isChiefReferee(currentOfficial)
+                    ? 'bg-[#1C1C1C] hover:bg-[#2A2A2A] border border-[#3A3A3A] text-white'
+                    : 'bg-[#FF0000] hover:bg-red-700 text-white'
+                }`}
               >
                 <ClipboardList className="w-4 h-4" />
                 Open My Assigned Matches
                 <ArrowRight className="w-4 h-4" />
               </Link>
-              {currentOfficial.role === 'super_admin' && (
-                <Link
-                  to="/admin"
-                  className="inline-flex items-center gap-2 px-6 py-3 bg-[#1C1C1C] hover:bg-[#2A2A2A] border border-[#3A3A3A] text-white text-sm font-black uppercase tracking-wider transition-colors"
-                >
-                  <Shield className="w-4 h-4 text-[#FF0000]" />
-                  Open Master Admin Dashboard
-                </Link>
-              )}
             </div>
           </div>
         ) : (

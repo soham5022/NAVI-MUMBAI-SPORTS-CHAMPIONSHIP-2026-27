@@ -12,6 +12,7 @@ import { DEMO_TEAMS } from '../../data/teams';
 import { DEMO_CLUBS } from '../../data/clubs';
 import { getCategoryRoster } from '../../data/brackets';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
+import { isDemoMode } from '../../config/app-mode';
 import { generateKnockoutBracket } from '../../features/knockout/knockout-engine';
 import { KnockoutBracketViewer } from '../../features/knockout/components/KnockoutBracketViewer';
 import { MatchCard } from '../../components/scoreboard/MatchCard';
@@ -52,14 +53,29 @@ export const SportCategoryDetails: React.FC = () => {
   );
 
   // Strictly category-isolated entrants (never mixed with unrelated categories)
+  const players = useChampionshipStore((s) => s.players);
   const categoryRoster = useMemo(() => {
     if (!sport || !category) return [];
+    if (!isDemoMode()) {
+      return players
+        .filter((p) => p.registeredCategoryIds.includes(category.id))
+        .map((p, idx) => ({
+          id: p.id,
+          name: p.fullName,
+          clubId: p.clubId,
+          clubName: DEMO_CLUBS.find((c) => c.id === p.clubId)?.name || p.clubId,
+          isTeam: category.type === 'team' || category.type === 'doubles',
+          seed: idx + 1,
+          participantType: (category.type === 'team' ? 'team' : category.type === 'doubles' ? 'doubles' : 'singles') as 'team' | 'doubles' | 'singles',
+        }));
+    }
     return getCategoryRoster(sport.id, category.id, 8);
-  }, [sport, category]);
+  }, [sport, category, players]);
 
   const activeBracket = useMemo(() => {
     if (!sport || !category) return null;
     if (brackets[category.id]) return brackets[category.id];
+    if (!isDemoMode()) return null;
     return generateKnockoutBracket({
       sportId: sport.id,
       categoryId: category.id,

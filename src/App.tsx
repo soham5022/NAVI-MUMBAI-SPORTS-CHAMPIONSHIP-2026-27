@@ -39,6 +39,7 @@ const OfficialsScoring = lazy(() => import('./pages/OfficialsScoring/OfficialsSc
 const OfficialsPortal = lazy(() => import('./pages/Officials/OfficialsPortal').then(m => ({ default: m.OfficialsPortal })));
 const UmpireDashboard = lazy(() => import('./pages/Officials/UmpireDashboard').then(m => ({ default: m.UmpireDashboard })));
 const UmpireMatchScoring = lazy(() => import('./pages/Officials/UmpireMatchScoring').then(m => ({ default: m.UmpireMatchScoring })));
+const ChiefRefereeDashboard = lazy(() => import('./pages/Officials/ChiefRefereeDashboard').then(m => ({ default: m.ChiefRefereeDashboard })));
 const AdminDashboard = lazy(() => import('./pages/Admin/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
 const NotFound = lazy(() => import('./pages/NotFound/NotFound').then(m => ({ default: m.NotFound })));
 
@@ -171,6 +172,7 @@ const AppShell: React.FC = () => {
             <Route path="/officials" element={<OfficialsPortal />} />
             <Route path="/officials/dashboard" element={<UmpireDashboard />} />
             <Route path="/officials/matches/:matchId" element={<UmpireMatchScoring />} />
+            <Route path="/chief-referee" element={<ChiefRefereeDashboard />} />
             <Route path="/officials/scoring" element={<OfficialsScoring />} />
             <Route path="/admin" element={<AdminDashboard />} />
             <Route path="*" element={<NotFound />} />

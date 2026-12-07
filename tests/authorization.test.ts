@@ -6,7 +6,15 @@ import { describe, it, expect, vi } from 'vitest';
 vi.hoisted(() => {
   vi.stubEnv('VITE_APP_MODE', 'demo');
 });
-import { AuthService, OfficialUser } from '../src/services/auth.service';
+import {
+  AuthService,
+  OfficialUser,
+  isDeveloperOwner,
+  isChampionshipAdmin,
+  isChiefReferee,
+  canManageFixtures,
+  getDefaultRouteForRole,
+} from '../src/services/auth.service';
 
 describe('Authorization & Role Access Control', () => {
   const refereeA: OfficialUser = {
@@ -127,5 +135,59 @@ describe('Authorization & Role Access Control', () => {
     await expect(
       AuthService.loginOfficial('intruder@example.com', 'password123')
     ).rejects.toThrow(/INVALID_CREDENTIALS/);
+  });
+
+  it('enforces 5-role access hierarchy, dashboard routing, and Chief Referee scoring guard', () => {
+    const owner: OfficialUser = { id: 'u1', name: 'Owner', email: 'o@x.com', role: 'super_admin', assignedMatchIds: [] };
+    const admin: OfficialUser = { id: 'u2', name: 'Admin', email: 'a@x.com', role: 'admin', assignedMatchIds: [] };
+    const chief: OfficialUser = {
+      id: 'u3',
+      name: 'Chief',
+      email: 'c@x.com',
+      role: 'chief_referee',
+      assignedSportIds: [],
+      assignedMatchIds: [],
+    };
+    const umpire: OfficialUser = {
+      id: 'u4',
+      name: 'Umpire',
+      email: 'u@x.com',
+      role: 'umpire',
+      assignedSportIds: ['badminton'],
+      assignedMatchIds: ['mat-1'],
+    };
+
+    expect(isDeveloperOwner(owner)).toBe(true);
+    expect(isDeveloperOwner(admin)).toBe(false);
+
+    expect(isChampionshipAdmin(owner)).toBe(true);
+    expect(isChampionshipAdmin(admin)).toBe(true);
+    expect(isChampionshipAdmin(chief)).toBe(false);
+    expect(isChampionshipAdmin(umpire)).toBe(false);
+
+    expect(isChiefReferee(chief)).toBe(true);
+    expect(canManageFixtures(chief)).toBe(true);
+    expect(canManageFixtures(umpire)).toBe(false);
+    expect(canManageFixtures(null)).toBe(false);
+
+    // Dashboard routing per role
+    expect(getDefaultRouteForRole('super_admin')).toBe('/admin');
+    expect(getDefaultRouteForRole('admin')).toBe('/admin');
+    expect(getDefaultRouteForRole('chief_referee')).toBe('/chief-referee');
+    expect(getDefaultRouteForRole('umpire')).toBe('/officials/dashboard');
+
+    // Chief Referee cannot alter scores directly unless separately assigned sport + match
+    expect(
+      AuthService.isAuthorizedForMatch(chief, { id: 'mat-1', sportId: 'badminton', categoryId: 'cat-badm-01' })
+    ).toBe(false);
+
+    const assignedChief: OfficialUser = {
+      ...chief,
+      assignedSportIds: ['badminton'],
+      assignedMatchIds: ['mat-1'],
+    };
+    expect(
+      AuthService.isAuthorizedForMatch(assignedChief, { id: 'mat-1', sportId: 'badminton', categoryId: 'cat-badm-01' })
+    ).toBe(true);
   });
 });

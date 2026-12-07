@@ -1005,6 +1005,16 @@ export class SupabaseDataService {
     await this.bootstrapLiveChampionship();
   }
 
+  public static async reportMatchDisputeLive(matchId: string, reason: string): Promise<void> {
+    const supabase = requireSupabaseClient();
+    const { error } = await supabase.rpc('rpc_report_match_dispute', {
+      p_match_id: matchId,
+      p_reason: reason,
+    });
+    if (error) throw new Error(error.message);
+    await this.bootstrapLiveChampionship();
+  }
+
   public static async upsertRuleBookLive(input: {
     sportId: string;
     title: string;

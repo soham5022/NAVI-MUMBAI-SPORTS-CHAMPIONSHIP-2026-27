@@ -153,7 +153,9 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             onChange={(e) => setRole(e.target.value as OfficialRole)}
             className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
           >
-            <option value="umpire">Umpire</option>
+            <option value="umpire">Umpire / Referee</option>
+            <option value="chief_referee">Head Umpire / Chief Referee</option>
+            <option value="admin">SPORTXTREME Admin</option>
             <option value="referee">Referee</option>
             <option value="scorer">Scorer</option>
             <option value="timekeeper">Timekeeper</option>
