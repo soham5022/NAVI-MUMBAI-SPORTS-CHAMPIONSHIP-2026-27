@@ -1,12 +1,12 @@
 // ============================================================================
 // SPORTXTREME EVENTS — Official Championship Configuration (Centralized)
+// Preserves confirmed identity while avoiding unconfirmed dates/sponsors/links
 // ============================================================================
 
 import { Championship } from '../types';
 
 export const CHAMPIONSHIP_CONFIG: Championship = {
   id: 'nmsc-2026-27',
-  // Easily configurable championship title
   name: 'NAVI MUMBAI SPORTS CHAMPIONSHIP 2026–27',
   edition: 'Official Championship Edition',
   year: '2026–27',
@@ -15,8 +15,8 @@ export const CHAMPIONSHIP_CONFIG: Championship = {
     name: 'Airoli Sports Association',
     shortName: 'ASA',
     logo: '',
-    description: 'Sanctioning council governing rules, technical juries and accredited host facilities across Navi Mumbai.',
-    role: 'Sanctioning & Organizing Body',
+    description: 'Participating regional host club and organizing partner in Navi Mumbai.',
+    role: 'Host Club Partner',
   },
   management: {
     name: 'SPORTXTREME EVENTS',
@@ -24,25 +24,21 @@ export const CHAMPIONSHIP_CONFIG: Championship = {
     logo: '/logos/sportxtreme-events.jpg',
     description: 'THE PLAN BEHIND THE PLAY. Turnkey sports event management, digital tournament scoring infrastructure, and broadcast operations.',
     role: 'Event Management & Broadcast Operations',
-    email: 'championship@sportxtreme.in',
-    phone: '+91 22 2779 8800',
+    email: '',
+    phone: '',
   },
   dates: {
-    startDate: '2026-12-11',
-    endDate: '2027-01-10',
-    displayString: 'December 11, 2026 – January 10, 2027',
-    status: 'Active',
+    startDate: '',
+    endDate: '',
+    displayString: 'Dates To Be Announced',
+    status: 'Upcoming',
   },
-  registrationUrl: 'https://registration.sportxtremeevents.com/navimumbai-2026',
+  registrationUrl: '',
   totalSports: 14,
-  totalEventCategories: 113,
-  registrationFee: 300,
+  totalEventCategories: 120,
+  registrationFee: 0,
   maxCategoriesPerSport: 3,
   tournamentFormat: 'Knockout',
 };
 
-export const OFFICIAL_PARTNERS = [
-  { name: 'Navi Mumbai Municipal Corporation Sports Cell', type: 'Civic Support Partner' },
-  { name: 'Maharashtra Olympic Association Observers', type: 'Technical Sanction' },
-  { name: 'Apollo Hospitals Navi Mumbai', type: 'Official Medical & Trauma Care Partner' },
-];
+export const OFFICIAL_PARTNERS: Array<{ name: string; type: string }> = [];

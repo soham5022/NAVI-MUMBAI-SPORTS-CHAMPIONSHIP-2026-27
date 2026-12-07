@@ -1,9 +1,10 @@
 // ============================================================================
 // SPORTXTREME EVENTS — Authentication, RBAC & Official Session Service
+// Supports Supabase Auth JWT Sessions in Live Mode & Controlled Demo Auth
 // ============================================================================
 
-import { getSupabaseClient } from '../lib/supabase';
-import { isLiveMode } from '../config/app-mode';
+import { getSupabaseClient, requireSupabaseClient } from '../lib/supabase';
+import { isDemoToolsAllowed, isLiveMode } from '../config/app-mode';
 import { OfficialRole } from '../types/database.types';
 
 export interface OfficialUser {
@@ -107,6 +108,8 @@ type AuthListener = (official: OfficialUser | null) => void;
 export class AuthService {
   private static directoryProvider: DirectoryProvider | null = null;
   private static authListeners: Set<AuthListener> = new Set();
+  private static liveAuthSubscription: { unsubscribe: () => void } | null = null;
+  private static liveSessionUser: OfficialUser | null = null;
 
   public static registerDirectoryProvider(provider: DirectoryProvider): void {
     this.directoryProvider = provider;
@@ -128,12 +131,130 @@ export class AuthService {
   }
 
   /**
+   * Fetches full official profile + sport/category/match permissions from Supabase PostgreSQL
+   */
+  public static async loadLiveOfficialProfile(userId: string, fallbackEmail?: string): Promise<OfficialUser> {
+    const supabase = requireSupabaseClient();
+
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
+
+    if (profileError || !profile) {
+      throw new Error('ACCESS_DENIED: Official profile is not provisioned in PostgreSQL championship records.');
+    }
+
+    if (profile.is_active === false) {
+      throw new Error('ACCOUNT_DEACTIVATED: Your official account has been deactivated by Master Admin.');
+    }
+
+    const [{ data: sportRows }, { data: categoryRows }, { data: matchRows }] = await Promise.all([
+      supabase
+        .from('umpire_sport_assignments')
+        .select('sport_id')
+        .eq('official_user_id', profile.id)
+        .eq('is_active', true),
+      supabase
+        .from('umpire_category_assignments')
+        .select('event_id, sport_events(code)')
+        .eq('official_user_id', profile.id)
+        .eq('is_active', true),
+      supabase
+        .from('match_assignments')
+        .select('match_id')
+        .eq('official_user_id', profile.id)
+        .eq('is_active', true),
+    ]);
+
+    const categoryRefs = (categoryRows || []).map((r: any) => {
+      const code = Array.isArray(r.sport_events) ? r.sport_events[0]?.code : r.sport_events?.code;
+      return code || r.event_id;
+    });
+
+    return {
+      id: profile.id,
+      name: profile.display_name,
+      email: profile.email || fallbackEmail || '',
+      role: profile.role,
+      federation: profile.certified_federation,
+      assignedSportIds: (sportRows || []).map((r: { sport_id: string }) => r.sport_id),
+      assignedCategoryIds: categoryRefs,
+      assignedMatchIds: (matchRows || []).map((r: { match_id: string }) => r.match_id),
+      isActive: profile.is_active !== false,
+    };
+  }
+
+  /**
+   * Hydrates and listens to Supabase Auth session across page refreshes in Live Mode
+   */
+  public static async initLiveAuthSync(): Promise<OfficialUser | null> {
+    if (!isLiveMode()) {
+      return this.getCurrentOfficial();
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      this.liveSessionUser = null;
+      this.notifyAuthChange(null);
+      return null;
+    }
+
+    if (!this.liveAuthSubscription) {
+      const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (!session?.user) {
+          this.liveSessionUser = null;
+          this.setActiveOfficial(null);
+        } else {
+          void this.loadLiveOfficialProfile(session.user.id, session.user.email || undefined)
+            .then((official) => {
+              this.liveSessionUser = official;
+              this.setActiveOfficial(official);
+            })
+            .catch(async () => {
+              await supabase.auth.signOut();
+              this.liveSessionUser = null;
+              this.setActiveOfficial(null);
+            });
+        }
+      });
+      this.liveAuthSubscription = data.subscription;
+    }
+
+    const { data: sessionData, error } = await supabase.auth.getSession();
+    if (error || !sessionData.session?.user) {
+      this.liveSessionUser = null;
+      this.setActiveOfficial(null);
+      return null;
+    }
+
+    try {
+      const official = await this.loadLiveOfficialProfile(
+        sessionData.session.user.id,
+        sessionData.session.user.email || undefined
+      );
+      this.liveSessionUser = official;
+      this.setActiveOfficial(official);
+      return official;
+    } catch {
+      await supabase.auth.signOut();
+      this.liveSessionUser = null;
+      this.setActiveOfficial(null);
+      return null;
+    }
+  }
+
+  /**
    * Returns current authenticated official or null (never defaults to an implicit session)
    */
   public static getCurrentOfficial(): OfficialUser | null {
+    if (isLiveMode() && this.liveSessionUser) {
+      return this.liveSessionUser.isActive === false ? null : this.liveSessionUser;
+    }
+
     if (typeof localStorage === 'undefined') return null;
     try {
-      // Remove any legacy implicitly seeded storage key from earlier builds
       localStorage.removeItem(LEGACY_STORAGE_KEY);
       const stored = localStorage.getItem(STORAGE_KEY);
       if (!stored) return null;
@@ -142,11 +263,14 @@ export class AuthService {
       if (!parsed || !parsed.id || !parsed.role) return null;
 
       if (!isLiveMode()) {
+        // Disallow persisted unauthenticated demo sessions in locked public production builds
+        if (!isDemoToolsAllowed()) {
+          localStorage.removeItem(STORAGE_KEY);
+          return null;
+        }
         const latest = this.getDirectory().find((o) => o.id === parsed.id);
         if (latest) {
-          if (latest.isActive === false) {
-            return null;
-          }
+          if (latest.isActive === false) return null;
           return latest;
         }
       }
@@ -159,9 +283,10 @@ export class AuthService {
   }
 
   /**
-   * Persists active authenticated official session
+   * Persists active authenticated official session in memory (+ storage in browser)
    */
   public static setActiveOfficial(official: OfficialUser | null): void {
+    this.liveSessionUser = isLiveMode() ? official : this.liveSessionUser;
     if (typeof localStorage !== 'undefined') {
       if (official) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(official));
@@ -177,16 +302,15 @@ export class AuthService {
    */
   public static async logout(): Promise<void> {
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        await supabase.auth.signOut();
-      }
+      const supabase = requireSupabaseClient();
+      await supabase.auth.signOut();
+      this.liveSessionUser = null;
     }
     this.setActiveOfficial(null);
   }
 
   /**
-   * Authenticates an official via Supabase Auth (Live mode) or validated Demo Official credentials
+   * Authenticates an official via Supabase Auth (Live mode) or controlled Demo auth (local dev/test only)
    */
   public static async loginOfficial(email: string, password?: string): Promise<OfficialUser> {
     const normalizedEmail = email.trim().toLowerCase();
@@ -198,11 +322,7 @@ export class AuthService {
     }
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (!supabase) {
-        throw new Error('CONFIGURATION_ERROR: Supabase client is not initialized for Live Mode.');
-      }
-
+      const supabase = requireSupabaseClient();
       const { data, error } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
         password,
@@ -211,57 +331,24 @@ export class AuthService {
         throw new Error(error?.message || 'AUTHENTICATION_FAILED: Invalid email or password.');
       }
 
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', data.user.id)
-        .single();
-
-      if (profileError || !profile) {
+      try {
+        const official = await this.loadLiveOfficialProfile(data.user.id, normalizedEmail);
+        this.liveSessionUser = official;
+        this.setActiveOfficial(official);
+        return official;
+      } catch (profileErr) {
         await supabase.auth.signOut();
-        throw new Error('ACCESS_DENIED: Official profile is not provisioned in championship records.');
+        throw profileErr;
       }
-
-      if (profile.is_active === false) {
-        await supabase.auth.signOut();
-        throw new Error('ACCOUNT_DEACTIVATED: Your official account has been deactivated by Master Admin.');
-      }
-
-      const [{ data: sportRows }, { data: categoryRows }, { data: matchRows }] = await Promise.all([
-        supabase
-          .from('umpire_sport_assignments')
-          .select('sport_id')
-          .eq('official_user_id', profile.id)
-          .eq('is_active', true),
-        supabase
-          .from('umpire_category_assignments')
-          .select('event_id')
-          .eq('official_user_id', profile.id)
-          .eq('is_active', true),
-        supabase
-          .from('match_assignments')
-          .select('match_id')
-          .eq('official_user_id', profile.id)
-          .eq('is_active', true),
-      ]);
-
-      const official: OfficialUser = {
-        id: profile.id,
-        name: profile.display_name,
-        email: profile.email || normalizedEmail,
-        role: profile.role,
-        federation: profile.certified_federation,
-        assignedSportIds: (sportRows || []).map((r: { sport_id: string }) => r.sport_id),
-        assignedCategoryIds: (categoryRows || []).map((r: { event_id: string }) => r.event_id),
-        assignedMatchIds: (matchRows || []).map((r: { match_id: string }) => r.match_id),
-        isActive: profile.is_active !== false,
-      };
-
-      this.setActiveOfficial(official);
-      return official;
     }
 
-    // Demo Mode Lookup against provisioned officials directory
+    if (!isDemoToolsAllowed()) {
+      throw new Error(
+        'CONFIGURATION_ERROR: Official login requires Supabase Authentication to be configured on public deployments.'
+      );
+    }
+
+    // Demo Mode Lookup against provisioned officials directory (local dev & unit tests only)
     const directory = this.getDirectory();
     const found = directory.find(
       (o) => o.email.toLowerCase() === normalizedEmail || o.id.toLowerCase() === normalizedEmail
@@ -281,18 +368,12 @@ export class AuthService {
     return found;
   }
 
-  /**
-   * Checks whether an official is authorized at match ID granularity (backward-compatible helper)
-   */
   public static isAssignedToMatch(official: OfficialUser | null, matchId: string): boolean {
     if (!official || official.isActive === false) return false;
     if (official.role === 'super_admin') return true;
     return official.assignedMatchIds.includes(matchId);
   }
 
-  /**
-   * Checks whether an official holds sport permission for a given sportId
-   */
   public static isAuthorizedForSport(official: OfficialUser | null, sportId: string): boolean {
     if (!official || official.isActive === false) return false;
     if (official.role === 'super_admin') return true;
@@ -300,7 +381,7 @@ export class AuthService {
   }
 
   /**
-   * Strict Phase 3 Dual Guard: enforces active account + assigned sport + optional category scope + assigned match
+   * Strict Dual Guard: enforces active account + assigned sport + optional category scope + assigned match
    */
   public static isAuthorizedForMatch(
     official: OfficialUser | null,

@@ -7,6 +7,7 @@ import { Settings, Megaphone, BookOpen, RefreshCw, Trash2 } from 'lucide-react';
 import { useChampionshipStore } from '../../../store/useChampionshipStore';
 import { DEMO_SPORTS } from '../../../data/sports';
 import { isLiveMode } from '../../../config/app-mode';
+import { SupabaseDataService } from '../../../services/supabaseData.service';
 
 interface AdminSettingsPanelProps {
   onNotify: (msg: string) => void;
@@ -39,8 +40,23 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({ onNotify
   const [rbSportId, setRbSportId] = useState('badminton');
   const [rbUrl, setRbUrl] = useState('');
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLiveMode()) {
+      try {
+        await SupabaseDataService.updateChampionshipSettingsLive({
+          name,
+          displayDates,
+          registrationUrl,
+          tagline,
+        });
+        onNotify('Updated championship branding & portal settings in PostgreSQL.');
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to save settings in PostgreSQL.');
+      }
+      return;
+    }
+
     updateChampionshipSettings({
       name,
       displayDates,
@@ -50,9 +66,25 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({ onNotify
     onNotify('Updated championship branding & portal settings.');
   };
 
-  const handleAddAnnouncement = (e: React.FormEvent) => {
+  const handleAddAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!annTitle.trim() || !annContent.trim()) return;
+    if (isLiveMode()) {
+      try {
+        await SupabaseDataService.upsertAnnouncementLive({
+          title: annTitle,
+          content: annContent,
+          badgeText: 'Official Update',
+          isUrgent: annPriority === 'urgent',
+        });
+        onNotify(`Published announcement "${annTitle}" to PostgreSQL.`);
+        setAnnTitle('');
+        setAnnContent('');
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to publish announcement in PostgreSQL.');
+      }
+      return;
+    }
     addAnnouncement({
       title: annTitle,
       content: annContent,
@@ -66,10 +98,31 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({ onNotify
     setAnnContent('');
   };
 
-  const handleAddRuleBook = (e: React.FormEvent) => {
+  const handleAddRuleBook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rbTitle.trim() || !rbUrl.trim()) return;
     const sportName = DEMO_SPORTS.find((s) => s.id === rbSportId)?.name || 'General Championship';
+    if (isLiveMode()) {
+      if (!rbSportId) {
+        onNotify('Select a sport for this Rule Book in Live Mode (required by schema).');
+        return;
+      }
+      try {
+        await SupabaseDataService.upsertRuleBookLive({
+          sportId: rbSportId,
+          title: rbTitle,
+          documentUrl: rbUrl,
+          version: '2026–27 Official',
+          fileSizeText: '1.5 MB',
+        });
+        onNotify(`Added rule book "${rbTitle}" to PostgreSQL.`);
+        setRbTitle('');
+        setRbUrl('');
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to save rule book in PostgreSQL.');
+      }
+      return;
+    }
     addRuleBook({
       title: rbTitle,
       sportId: rbSportId || undefined,
@@ -110,17 +163,19 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({ onNotify
               : 'Running interactive in-browser persistence (set VITE_APP_MODE=live with Supabase keys for production DB).'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            resetAllData();
-            onNotify('Demo state reset to initial championship configuration.');
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#1B1B1B] hover:bg-[#262626] border border-[#333333] text-xs font-bold uppercase text-white"
-        >
-          <RefreshCw className="w-3.5 h-3.5 text-[#FF0000]" />
-          Reset Demo Data
-        </button>
+        {!isLiveMode() && (
+          <button
+            type="button"
+            onClick={() => {
+              resetAllData();
+              onNotify('Demo state reset to initial championship configuration.');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#1B1B1B] hover:bg-[#262626] border border-[#333333] text-xs font-bold uppercase text-white"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-[#FF0000]" />
+            Reset Demo Data
+          </button>
+        )}
       </div>
 
       {/* Championship Branding Form */}
@@ -154,8 +209,8 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({ onNotify
           <div>
             <label className="block font-mono text-[#A1A1AA] mb-1">External Registration URL</label>
             <input
-              type="url"
-              required
+              type="text"
+              placeholder="Pending Official Release"
               value={registrationUrl}
               onChange={(e) => setRegistrationUrl(e.target.value)}
               className="w-full bg-[#080808] border border-[#303030] px-3 py-2 text-white"
@@ -235,7 +290,18 @@ export const AdminSettingsPanel: React.FC<AdminSettingsPanelProps> = ({ onNotify
                 </div>
                 <button
                   type="button"
-                  onClick={() => deleteAnnouncement(a.id)}
+                  onClick={async () => {
+                    if (isLiveMode()) {
+                      try {
+                        await SupabaseDataService.deleteAnnouncementLive(a.id);
+                        onNotify('Removed announcement from PostgreSQL.');
+                      } catch (err: any) {
+                        onNotify(err?.message || 'Failed to remove announcement from PostgreSQL.');
+                      }
+                      return;
+                    }
+                    deleteAnnouncement(a.id);
+                  }}
                   className="text-[#71717A] hover:text-red-400 p-1"
                   aria-label="Delete announcement"
                 >

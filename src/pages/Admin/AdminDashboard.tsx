@@ -20,12 +20,14 @@ import {
   LogOut,
   PlayCircle,
   Star,
+  AlertTriangle,
 } from 'lucide-react';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { AuthService, DEMO_OFFICIALS, OfficialUser } from '../../services/auth.service';
 import { FeaturedService } from '../../services/featured.service';
 import { BRANDING } from '../../config/branding';
-import { isLiveMode } from '../../config/app-mode';
+import { isDemoToolsAllowed, isLiveMode } from '../../config/app-mode';
+import { SupabaseDataService } from '../../services/supabaseData.service';
 import { DEMO_SPORTS } from '../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { DEMO_CLUBS } from '../../data/clubs';
@@ -63,7 +65,7 @@ export const AdminDashboard: React.FC = () => {
     AuthService.getCurrentOfficial()
   );
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
-  const [adminToast, setAdminToast] = useState<string | null>(null);
+  const [adminToast, setAdminToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Match Creation Wizard State
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -77,18 +79,23 @@ export const AdminDashboard: React.FC = () => {
   const [wizP1Club, setWizP1Club] = useState('asa');
   const [wizP2Name, setWizP2Name] = useState('');
   const [wizP2Club, setWizP2Club] = useState('nmsa');
-  const [wizOfficialId, setWizOfficialId] = useState('off-1');
+  const [wizOfficialId, setWizOfficialId] = useState('');
   const [wizFeatured, setWizFeatured] = useState(false);
   const [wizardSuccess, setWizardSuccess] = useState(false);
+  const [wizardError, setWizardError] = useState<string | null>(null);
+  const [wizardSubmitting, setWizardSubmitting] = useState(false);
 
   useEffect(() => {
     const unsub = AuthService.subscribeAuth((next) => setCurrentUser(next));
     return unsub;
   }, []);
 
-  const notify = (msg: string) => {
-    setAdminToast(msg);
-    setTimeout(() => setAdminToast(null), 4000);
+  const notify = (msg: string, explicitType?: 'success' | 'error') => {
+    const inferredError =
+      explicitType === 'error' ||
+      /fail|error|invalid|unauthorized|denied|unable|cannot|missing|exception|violat/i.test(msg);
+    setAdminToast({ message: msg, type: inferredError ? 'error' : 'success' });
+    setTimeout(() => setAdminToast(null), 5000);
   };
 
   // Master Admin Authorization Check
@@ -118,6 +125,8 @@ export const AdminDashboard: React.FC = () => {
           <p className="text-sm text-[#A1A1AA]">
             {currentUser
               ? `Signed in as ${currentUser.name} (${currentUser.role}). Only designated Master Admin accounts can access /admin governance tools.`
+              : !liveMode && !isDemoToolsAllowed()
+              ? 'Public Pre-Supabase Deployment: Master Admin governance requires authenticated Supabase configuration. Public demo shortcuts are disabled on public deployments.'
               : 'Sign in with Master Admin credentials to configure categories, officials, brackets, players, and audited overrides.'}
           </p>
 
@@ -128,7 +137,7 @@ export const AdminDashboard: React.FC = () => {
             >
               Sign In on Officials Portal
             </Link>
-            {!liveMode && (
+            {!liveMode && isDemoToolsAllowed() && (
               <button
                 type="button"
                 onClick={() => {
@@ -156,12 +165,20 @@ export const AdminDashboard: React.FC = () => {
   const activeOfficialsList = officials.filter(
     (o) => o.isActive !== false && o.role !== 'super_admin'
   );
+  const eligibleOfficialsForWiz = activeOfficialsList.filter(
+    (o) => !isLiveMode() || !o.assignedSportIds?.length || o.assignedSportIds.includes(wizSportId)
+  );
+  const dropdownOfficials = eligibleOfficialsForWiz.length > 0 ? eligibleOfficialsForWiz : activeOfficialsList;
+  const resolvedWizOfficialId = dropdownOfficials.some((o) => o.id === wizOfficialId)
+    ? wizOfficialId
+    : dropdownOfficials[0]?.id || '';
   const availableCategoriesForWiz = DEMO_EVENT_CATEGORIES.filter(
     (c) => c.sportId === wizSportId
   );
 
-  const handleCreateMatch = (e: React.FormEvent) => {
+  const handleCreateMatch = async (e: React.FormEvent) => {
     e.preventDefault();
+    setWizardError(null);
     const cat =
       DEMO_EVENT_CATEGORIES.find((c) => c.id === wizCategoryId) ||
       availableCategoriesForWiz[0];
@@ -176,6 +193,55 @@ export const AdminDashboard: React.FC = () => {
 
     const initialScoreState = ScoringEngine.getInitialState(wizSportId, { p1Id, p2Id });
 
+    if (isLiveMode()) {
+      setWizardSubmitting(true);
+      try {
+        const created = await SupabaseDataService.createMatchLive({
+          matchNumber,
+          sportId: wizSportId,
+          categoryId: cat?.id || 'cat-badm-01',
+          round: wizRound,
+          venueId: wizVenueId,
+          courtNumber: wizCourt,
+          scheduledTime: wizDate,
+          scoringType: sport?.scoringType || wizSportId,
+          participant1: {
+            id: p1Id,
+            name: wizP1Name || 'Participant 1',
+            clubId: wizP1Club,
+            isTeam: isTeamSport,
+          },
+          participant2: {
+            id: p2Id,
+            name: wizP2Name || 'Participant 2',
+            clubId: wizP2Club,
+            isTeam: isTeamSport,
+          },
+          initialScoreState,
+          assignedOfficialId: resolvedWizOfficialId || undefined,
+        });
+        if (wizFeatured) {
+          await FeaturedService.featureMatch(created.matchId);
+        }
+        setWizardSuccess(true);
+        setTimeout(() => {
+          setWizardSuccess(false);
+          setWizardOpen(false);
+          setWizP1Name('');
+          setWizP2Name('');
+          setWizardError(null);
+          notify(`Created ${created.matchCode} in PostgreSQL and assigned official.`, 'success');
+        }, 800);
+      } catch (err: any) {
+        const message = err?.message || 'Failed to persist new match to Supabase PostgreSQL.';
+        setWizardError(message);
+        notify(message, 'error');
+      } finally {
+        setWizardSubmitting(false);
+      }
+      return;
+    }
+
     addMatch({
       id: newMatchId,
       matchNumber,
@@ -188,7 +254,7 @@ export const AdminDashboard: React.FC = () => {
       status: 'upcoming',
       isFeatured: false,
       featuredRank: null,
-      assignedOfficialId: wizOfficialId,
+      assignedOfficialId: resolvedWizOfficialId,
       participant1: {
         id: p1Id,
         name: wizP1Name || 'Participant 1',
@@ -212,7 +278,9 @@ export const AdminDashboard: React.FC = () => {
       lastUpdated: 'Just created',
     });
 
-    assignOfficialToMatch(newMatchId, wizOfficialId, currentUser.name);
+    if (resolvedWizOfficialId) {
+      assignOfficialToMatch(newMatchId, resolvedWizOfficialId, currentUser.name);
+    }
 
     setWizardSuccess(true);
     setTimeout(() => {
@@ -324,7 +392,7 @@ export const AdminDashboard: React.FC = () => {
                 Sports &amp; Events
               </span>
               <span className="text-2xl font-black font-mono text-white mt-0.5 block">
-                14 / 113
+                {DEMO_SPORTS.length} / {DEMO_EVENT_CATEGORIES.length}
               </span>
               <span className="text-[10px] text-[#A1A1AA]">Knockout format</span>
             </div>
@@ -353,9 +421,19 @@ export const AdminDashboard: React.FC = () => {
       {/* Main Navigation + Panel Body */}
       <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-6">
         {adminToast && (
-          <div className="mb-5 p-3.5 bg-green-950/70 border border-green-600 text-green-200 text-xs font-bold flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-green-400" />
-            <span>{adminToast}</span>
+          <div
+            className={`mb-5 p-3.5 border text-xs font-bold flex items-center gap-2 ${
+              adminToast.type === 'error'
+                ? 'bg-red-950/80 border-red-600 text-red-200'
+                : 'bg-green-950/70 border-green-600 text-green-200'
+            }`}
+          >
+            {adminToast.type === 'error' ? (
+              <AlertTriangle className="w-4 h-4 text-[#FF0000] flex-shrink-0" />
+            ) : (
+              <CheckCircle className="w-4 h-4 text-green-400 flex-shrink-0" />
+            )}
+            <span>{adminToast.message}</span>
           </div>
         )}
 
@@ -367,7 +445,7 @@ export const AdminDashboard: React.FC = () => {
                 { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
                 { id: 'featured', label: 'Featured Live Matches', icon: Star },
                 { id: 'matches', label: 'Matches & Brackets', icon: Calendar },
-                { id: 'sports', label: 'Sports & 113 Categories', icon: Trophy },
+                { id: 'sports', label: `Sports & ${DEMO_EVENT_CATEGORIES.length} Categories`, icon: Trophy },
                 { id: 'participants', label: 'Players, Teams & CSV', icon: Users },
                 { id: 'officials', label: 'Umpire Management', icon: UserCheck },
                 { id: 'results', label: 'Results & Audit Logs', icon: CheckCircle },
@@ -579,6 +657,12 @@ export const AdminDashboard: React.FC = () => {
               </div>
             ) : (
               <form onSubmit={handleCreateMatch} className="space-y-4 text-xs">
+                {wizardError && (
+                  <div className="p-3 bg-red-950/80 border border-red-600 text-red-200 text-xs font-bold flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-[#FF0000] flex-shrink-0" />
+                    <span>{wizardError}</span>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="font-bold text-[#A1A1AA] uppercase block mb-1">Sport</label>
@@ -716,11 +800,14 @@ export const AdminDashboard: React.FC = () => {
                       Assign Umpire
                     </label>
                     <select
-                      value={wizOfficialId}
+                      value={resolvedWizOfficialId}
                       onChange={(e) => setWizOfficialId(e.target.value)}
                       className="w-full bg-[#171717] border border-[#292929] px-3 py-2 text-white"
                     >
-                      {activeOfficialsList.map((o) => (
+                      {dropdownOfficials.length === 0 && (
+                        <option value="">No Active Umpires Provisioned (Create Unassigned)</option>
+                      )}
+                      {dropdownOfficials.map((o) => (
                         <option key={o.id} value={o.id}>
                           {o.name} ({o.role})
                         </option>
@@ -765,9 +852,10 @@ export const AdminDashboard: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 bg-[#FF0000] hover:bg-red-700 text-white font-black uppercase"
+                    disabled={wizardSubmitting}
+                    className="px-5 py-2 bg-[#FF0000] hover:bg-red-700 text-white font-black uppercase disabled:opacity-50"
                   >
-                    Create &amp; Assign Match
+                    {wizardSubmitting ? 'Creating...' : 'Create & Assign Match'}
                   </button>
                 </div>
               </form>

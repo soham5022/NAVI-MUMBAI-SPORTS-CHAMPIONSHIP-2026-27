@@ -69,36 +69,36 @@ export const TeamPointsScoreboard: React.FC<TeamPointsScoreboardProps> = ({
       {/* Main Score Display */}
       <div className="grid grid-cols-11 items-center gap-2 py-2">
         {/* Team 1 */}
-        <div className="col-span-4 flex items-center justify-end gap-3 text-right">
-          <div>
-            <h4 className="font-bold text-white text-base truncate">{p1Name}</h4>
+        <div className="col-span-4 min-w-0 flex items-center justify-end gap-2 sm:gap-3 text-right">
+          <div className="min-w-0">
+            <h4 className="font-bold text-white text-sm sm:text-base truncate">{p1Name}</h4>
             {kabaddi && (
               <span className="text-[10px] text-[#A1A1AA] font-mono block">
                 Bonus: {kabaddi.p1Bonus} • All-Out: {kabaddi.p1AllOut}
               </span>
             )}
           </div>
-          <div className="w-10 h-10 rounded-lg bg-[#171717] border border-[#292929] shadow-md flex-shrink-0 flex items-center justify-center font-condensed font-black text-sm text-[#E2E2E2]">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#171717] border border-[#292929] shadow-md flex-shrink-0 flex items-center justify-center font-condensed font-black text-sm text-[#E2E2E2]">
             A
           </div>
         </div>
 
         {/* Score Center */}
         <div className="col-span-3 text-center">
-          <div className="inline-flex items-center gap-3 px-4 py-1.5 bg-[#171717] rounded-lg border border-[#292929] font-mono font-black text-3xl text-white">
+          <div className="inline-flex items-center gap-2 sm:gap-3 px-2.5 sm:px-4 py-1.5 bg-[#171717] rounded-lg border border-[#292929] font-mono font-black text-xl sm:text-3xl text-white">
             <span>{p1Points}</span>
-            <span className="text-[#71717A] text-xl">:</span>
+            <span className="text-[#71717A] text-base sm:text-xl">:</span>
             <span>{p2Points}</span>
           </div>
         </div>
 
         {/* Team 2 */}
-        <div className="col-span-4 flex items-center gap-3 text-left">
-          <div className="w-10 h-10 rounded-lg bg-[#171717] border border-[#292929] shadow-md flex-shrink-0 flex items-center justify-center font-condensed font-black text-sm text-[#E2E2E2]">
+        <div className="col-span-4 min-w-0 flex items-center gap-2 sm:gap-3 text-left">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#171717] border border-[#292929] shadow-md flex-shrink-0 flex items-center justify-center font-condensed font-black text-sm text-[#E2E2E2]">
             B
           </div>
-          <div>
-            <h4 className="font-bold text-white text-base truncate">{p2Name}</h4>
+          <div className="min-w-0">
+            <h4 className="font-bold text-white text-sm sm:text-base truncate">{p2Name}</h4>
             {kabaddi && (
               <span className="text-[10px] text-[#A1A1AA] font-mono block">
                 Bonus: {kabaddi.p2Bonus} • All-Out: {kabaddi.p2AllOut}

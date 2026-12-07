@@ -3,9 +3,13 @@
 // ============================================================================
 
 import React, { useState } from 'react';
-import { Award, ShieldAlert, CheckCircle2, FileText } from 'lucide-react';
+import { Award, ShieldAlert, CheckCircle2, FileText, Download } from 'lucide-react';
+import { buildCompletedResultsCsv, downloadCsvFile } from '../../../utils/exportResultsCsv';
 import { useChampionshipStore } from '../../../store/useChampionshipStore';
 import { DEMO_EVENT_CATEGORIES } from '../../../data/events';
+import { isLiveMode } from '../../../config/app-mode';
+import { SupabaseDataService } from '../../../services/supabaseData.service';
+import { ScoringService } from '../../../services/scoring.service';
 
 interface AdminResultsPanelProps {
   onNotify: (msg: string) => void;
@@ -51,9 +55,33 @@ export const AdminResultsPanel: React.FC<AdminResultsPanelProps> = ({ onNotify }
     setOverrideWarning(null);
   };
 
-  const handleSubmitOverride = (e: React.FormEvent) => {
+  const handleSubmitOverride = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!overrideTarget || overrideReason.trim().length < 5) return;
+
+    if (isLiveMode()) {
+      try {
+        const outcome = await SupabaseDataService.correctMatchResultLive({
+          matchId: overrideTarget.id,
+          newWinnerId: overrideWinnerId,
+          newSummary: overrideSummary,
+          reason: overrideReason,
+          adminApproved: confirmCascade,
+        });
+        if (!outcome.ok && outcome.requiresAdminReview) {
+          setOverrideWarning(
+            `${outcome.message} Check 'Approve Downstream Bracket Reset' below and submit again to proceed.`
+          );
+          return;
+        }
+        onNotify(`Audited result override saved in PostgreSQL for ${overrideTarget.matchNumber}.`);
+        setOverrideMatchId(null);
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to save audited result override.');
+      }
+      return;
+    }
+
     const outcome = correctMatchResult({
       matchId: overrideTarget.id,
       newWinnerId: overrideWinnerId,
@@ -105,7 +133,20 @@ export const AdminResultsPanel: React.FC<AdminResultsPanelProps> = ({ onNotify }
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    if (isLiveMode()) {
+                      try {
+                        await SupabaseDataService.resolveTieBreakLive(
+                          m.id,
+                          m.participant1.id,
+                          'Tie-Break / Penalties'
+                        );
+                        onNotify(`Approved ${m.participant1.name} in PostgreSQL.`);
+                      } catch (err: any) {
+                        onNotify(err?.message || 'Failed to resolve tie-break.');
+                      }
+                      return;
+                    }
                     resolveKnockoutTieBreak(m.id, m.participant1.id, 'Tie-Break / Penalties');
                     onNotify(`Approved ${m.participant1.name} to advance.`);
                   }}
@@ -115,7 +156,20 @@ export const AdminResultsPanel: React.FC<AdminResultsPanelProps> = ({ onNotify }
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    if (isLiveMode()) {
+                      try {
+                        await SupabaseDataService.resolveTieBreakLive(
+                          m.id,
+                          m.participant2.id,
+                          'Tie-Break / Penalties'
+                        );
+                        onNotify(`Approved ${m.participant2.name} in PostgreSQL.`);
+                      } catch (err: any) {
+                        onNotify(err?.message || 'Failed to resolve tie-break.');
+                      }
+                      return;
+                    }
                     resolveKnockoutTieBreak(m.id, m.participant2.id, 'Tie-Break / Penalties');
                     onNotify(`Approved ${m.participant2.name} to advance.`);
                   }}
@@ -213,9 +267,24 @@ export const AdminResultsPanel: React.FC<AdminResultsPanelProps> = ({ onNotify }
 
       {/* Completed Results Verification Table */}
       <div className="bg-[#0F0F0F] border border-[#292929] p-5 space-y-3">
-        <div className="flex items-center gap-2 text-sm font-black uppercase text-white">
-          <Award className="w-4 h-4 text-[#FF0000]" />
-          <span>Verified Results ({completedMatches.length})</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-black uppercase text-white">
+            <Award className="w-4 h-4 text-[#FF0000]" />
+            <span>Verified Results ({completedMatches.length})</span>
+          </div>
+          <button
+            type="button"
+            disabled={completedMatches.length === 0}
+            onClick={() => {
+              const csv = buildCompletedResultsCsv(completedMatches);
+              downloadCsvFile('sportxtreme-verified-results.csv', csv);
+              onNotify(`Exported ${completedMatches.length} verified match results to CSV.`);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1B1B1B] hover:bg-[#262626] border border-[#303030] text-xs font-bold uppercase text-[#E2E2E2] disabled:opacity-40"
+          >
+            <Download className="w-3.5 h-3.5 text-[#FF0000]" />
+            Export CSV
+          </button>
         </div>
 
         <div className="overflow-x-auto max-h-[300px] overflow-y-auto">
@@ -279,7 +348,21 @@ export const AdminResultsPanel: React.FC<AdminResultsPanelProps> = ({ onNotify }
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (isLiveMode()) {
+                        try {
+                          await ScoringService.completeMatch(
+                            m.id,
+                            m.participant1.id,
+                            `Walkover awarded to ${m.participant1.name}`,
+                            'walkover'
+                          );
+                          onNotify(`Walkover awarded to ${m.participant1.name} in PostgreSQL.`);
+                        } catch (err: any) {
+                          onNotify(err?.message || 'Failed to record walkover.');
+                        }
+                        return;
+                      }
                       awardWalkoverOrWithdrawal(m.id, m.participant1.id, 'walkover');
                       onNotify(`Walkover awarded to ${m.participant1.name}.`);
                     }}
@@ -289,7 +372,21 @@ export const AdminResultsPanel: React.FC<AdminResultsPanelProps> = ({ onNotify }
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (isLiveMode()) {
+                        try {
+                          await ScoringService.completeMatch(
+                            m.id,
+                            m.participant2.id,
+                            `Walkover awarded to ${m.participant2.name}`,
+                            'walkover'
+                          );
+                          onNotify(`Walkover awarded to ${m.participant2.name} in PostgreSQL.`);
+                        } catch (err: any) {
+                          onNotify(err?.message || 'Failed to record walkover.');
+                        }
+                        return;
+                      }
                       awardWalkoverOrWithdrawal(m.id, m.participant2.id, 'walkover');
                       onNotify(`Walkover awarded to ${m.participant2.name}.`);
                     }}

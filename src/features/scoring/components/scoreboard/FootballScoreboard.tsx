@@ -82,21 +82,21 @@ export const FootballScoreboard: React.FC<FootballScoreboardProps> = ({
       {/* Main Scoreboard Display */}
       <div className="grid grid-cols-11 items-center gap-2 py-2">
         {/* Team 1 */}
-        <div className="col-span-4 flex items-center justify-end gap-3 text-right">
-          <div>
-            <h4 className="font-bold text-white text-base truncate">{p1Name}</h4>
+        <div className="col-span-4 min-w-0 flex items-center justify-end gap-2 sm:gap-3 text-right">
+          <div className="min-w-0">
+            <h4 className="font-bold text-white text-sm sm:text-base truncate">{p1Name}</h4>
             <span className="text-[11px] text-[#71717A]">Home</span>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-[#171717] border border-[#292929] shadow-md flex-shrink-0 flex items-center justify-center font-condensed font-black text-sm text-[#F5F5F5]">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#171717] border border-[#292929] shadow-md flex-shrink-0 flex items-center justify-center font-condensed font-black text-sm text-[#F5F5F5]">
             {p1Name.slice(0, 2).toUpperCase()}
           </div>
         </div>
 
         {/* Score Center */}
         <div className="col-span-3 text-center space-y-1">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-[#171717] rounded-lg border border-[#292929] font-mono font-black text-3xl text-white">
+          <div className="inline-flex items-center gap-2 px-2.5 sm:px-4 py-1.5 bg-[#171717] rounded-lg border border-[#292929] font-mono font-black text-xl sm:text-3xl text-white">
             <span>{p1Goals}</span>
-            <span className="text-[#71717A] text-xl">:</span>
+            <span className="text-[#71717A] text-base sm:text-xl">:</span>
             <span>{p2Goals}</span>
           </div>
           {scoreState?.penaltiesScore && (
@@ -107,12 +107,12 @@ export const FootballScoreboard: React.FC<FootballScoreboardProps> = ({
         </div>
 
         {/* Team 2 */}
-        <div className="col-span-4 flex items-center gap-3 text-left">
-          <div className="w-10 h-10 rounded-lg bg-[#171717] border border-[#292929] shadow-md flex-shrink-0 flex items-center justify-center font-condensed font-black text-sm text-[#F5F5F5]">
+        <div className="col-span-4 min-w-0 flex items-center gap-2 sm:gap-3 text-left">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-[#171717] border border-[#292929] shadow-md flex-shrink-0 flex items-center justify-center font-condensed font-black text-sm text-[#F5F5F5]">
             {p2Name.slice(0, 2).toUpperCase()}
           </div>
-          <div>
-            <h4 className="font-bold text-white text-base truncate">{p2Name}</h4>
+          <div className="min-w-0">
+            <h4 className="font-bold text-white text-sm sm:text-base truncate">{p2Name}</h4>
             <span className="text-[11px] text-[#71717A]">Away</span>
           </div>
         </div>

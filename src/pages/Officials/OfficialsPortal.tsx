@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { AuthService, DEMO_OFFICIALS, OfficialUser } from '../../services/auth.service';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
-import { isLiveMode } from '../../config/app-mode';
+import { isDemoToolsAllowed, isLiveMode } from '../../config/app-mode';
 import { BRANDING } from '../../config/branding';
 import { DEMO_SPORTS } from '../../data/sports';
 
@@ -28,6 +28,7 @@ export const OfficialsPortal: React.FC = () => {
   const officialsDirectory = useChampionshipStore((state) => state.officials);
   const settings = useChampionshipStore((state) => state.championshipSettings);
   const liveMode = isLiveMode();
+  const demoToolsAllowed = isDemoToolsAllowed();
 
   const [currentOfficial, setCurrentOfficial] = useState<OfficialUser | null>(() =>
     AuthService.getCurrentOfficial()
@@ -87,7 +88,9 @@ export const OfficialsPortal: React.FC = () => {
             <div className="space-y-2.5">
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#FF0000]/15 border border-[#FF0000]/40 text-xs font-mono font-bold uppercase tracking-widest text-[#FF0000]">
                 <Lock className="w-3.5 h-3.5" />
-                <span>AUTHORIZED ACCESS ONLY • {liveMode ? 'LIVE SUPABASE AUTH' : 'DEMO OPERATIONS'}</span>
+                <span>
+                  AUTHORIZED ACCESS ONLY • {liveMode ? 'LIVE SUPABASE AUTH' : demoToolsAllowed ? 'DEMO OPERATIONS (DEV)' : 'SUPABASE AUTH REQUIRED'}
+                </span>
               </div>
               <h1 className="text-3xl sm:text-5xl font-condensed font-black uppercase tracking-tight text-white">
                 UMPIRE / REFEREE LOGIN
@@ -268,17 +271,17 @@ export const OfficialsPortal: React.FC = () => {
 
             {/* Right Panel: Security Policy or Demo Test Accounts Helper */}
             <div className="lg:col-span-6 space-y-4">
-              {!liveMode ? (
+              {!liveMode && demoToolsAllowed ? (
                 <div className="bg-[#111111] border border-[#292929] p-6 space-y-4">
                   <div>
                     <span className="text-[11px] font-mono uppercase tracking-widest text-[#FF0000] font-bold">
-                      DEMO ENVIRONMENT DIRECTORY
+                      LOCAL DEVELOPMENT DIRECTORY
                     </span>
                     <h3 className="text-lg font-condensed font-black uppercase text-white mt-0.5">
                       Pre-Configured Official Accounts (Click to Fill Form)
                     </h3>
                     <p className="text-xs text-[#A1A1AA] mt-1">
-                      Select an authorized Demo Official below to test sport-isolated scoring permissions or Master Admin governance.
+                      Select an authorized Demo Official below to test sport-isolated scoring permissions or Master Admin governance locally.
                     </p>
                   </div>
 
@@ -316,12 +319,12 @@ export const OfficialsPortal: React.FC = () => {
               ) : (
                 <div className="bg-[#111111] border border-[#292929] p-6 space-y-3">
                   <h3 className="text-lg font-condensed font-black uppercase text-white">
-                    Live Operations Security Protocol
+                    {liveMode ? 'Live Operations Security Protocol' : 'Officials Login Locked Until Supabase Setup'}
                   </h3>
                   <ul className="space-y-2 text-xs text-[#A1A1AA] list-disc pl-4">
-                    <li>Sessions are authenticated via Supabase Auth JWT tokens.</li>
+                    <li>Sessions are authenticated via Supabase Auth JWT tokens (public demo shortcuts disabled).</li>
                     <li>Umpires can only open and score sports and matches explicitly assigned to them.</li>
-                    <li>Deactivated accounts are immediately blocked from all scoring RPCs.</li>
+                    <li>Deactivated accounts are immediately blocked from all server-side scoring RPCs.</li>
                     <li>Spectators can follow all live scores and brackets freely without signing in.</li>
                   </ul>
                 </div>

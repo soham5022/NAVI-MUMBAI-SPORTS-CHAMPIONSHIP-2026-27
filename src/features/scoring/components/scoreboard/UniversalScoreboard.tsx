@@ -34,9 +34,12 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
   eventName,
   compact = false,
 }) => {
-  const key = (scoringType || sportId).toLowerCase();
+  const rawKey = (scoringType || sportId).toLowerCase();
+  const sportLower = sportId.toLowerCase();
+  const matchesKey = (...tokens: string[]) =>
+    tokens.some((t) => rawKey.includes(t) || sportLower.includes(t));
 
-  if (key.includes('badminton') || key.includes('table-tennis') || key.includes('tt') || key.includes('squash')) {
+  if (matchesKey('badminton', 'table-tennis', 'tt', 'squash', 'racquet')) {
     return (
       <RacquetScoreboard
         scoreState={scoreState}
@@ -47,7 +50,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('pickleball')) {
+  if (matchesKey('pickleball')) {
     return (
       <PickleballScoreboard
         scoreState={scoreState}
@@ -58,7 +61,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('snooker') || key.includes('billiards') || key.includes('cue')) {
+  if (matchesKey('snooker', 'billiards', 'cue')) {
     return (
       <SnookerScoreboard
         scoreState={scoreState}
@@ -69,7 +72,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('crossfit') || key.includes('wod')) {
+  if (matchesKey('crossfit', 'wod', 'performance')) {
     return (
       <CrossFitLeaderboard
         scoreState={scoreState}
@@ -79,7 +82,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('lawn-tennis') || key.includes('tennis') && !key.includes('table')) {
+  if (matchesKey('lawn-tennis') || (matchesKey('tennis') && !sportLower.includes('table'))) {
     return (
       <TennisScoreboard
         scoreState={scoreState}
@@ -90,7 +93,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('cricket')) {
+  if (matchesKey('cricket')) {
     return (
       <CricketScoreboard
         scoreState={scoreState}
@@ -101,7 +104,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('football') || key.includes('soccer')) {
+  if (matchesKey('football', 'soccer', 'goal')) {
     return (
       <FootballScoreboard
         scoreState={scoreState}
@@ -112,7 +115,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('athletics') || key.includes('track')) {
+  if (matchesKey('athletics', 'track')) {
     return (
       <AthleticsLeaderboard
         scoreState={scoreState}
@@ -122,7 +125,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('swimming') || key.includes('aquatics')) {
+  if (matchesKey('swimming', 'aquatics', 'timed')) {
     return (
       <SwimmingLeaderboard
         scoreState={scoreState}
@@ -132,7 +135,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('chess')) {
+  if (matchesKey('chess')) {
     return (
       <ChessScoreboard
         scoreState={scoreState}
@@ -143,7 +146,7 @@ export const UniversalScoreboard: React.FC<UniversalScoreboardProps> = ({
     );
   }
 
-  if (key.includes('carrom')) {
+  if (matchesKey('carrom')) {
     return (
       <CarromScoreboard
         scoreState={scoreState}

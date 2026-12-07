@@ -7,7 +7,12 @@ import { Link } from 'react-router-dom';
 import { Star, GitBranch, Calendar, XCircle, PlayCircle, PlusCircle } from 'lucide-react';
 import { useChampionshipStore } from '../../../store/useChampionshipStore';
 import { FeaturedService } from '../../../services/featured.service';
+import { SupabaseDataService } from '../../../services/supabaseData.service';
+import { isLiveMode } from '../../../config/app-mode';
+import { getCategoryRoster } from '../../../data/brackets';
+import { generateKnockoutBracket } from '../../../features/knockout/knockout-engine';
 import { DEMO_SPORTS } from '../../../data/sports';
+import { DEMO_CLUBS } from '../../../data/clubs';
 import { DEMO_EVENT_CATEGORIES } from '../../../data/events';
 import { DEMO_VENUES } from '../../../data/venues';
 import { DrawMode } from '../../../features/knockout/knockout-engine';
@@ -55,15 +60,54 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
     return sportOk && statusOk;
   });
 
-  const handleGenerateDraw = () => {
+  const handleGenerateDraw = async () => {
+    const catName =
+      DEMO_EVENT_CATEGORIES.find((c) => c.id === brkCategoryId)?.name || brkCategoryId;
+
+    if (isLiveMode()) {
+      try {
+        const players = useChampionshipStore
+          .getState()
+          .players.filter((p) => p.registeredCategoryIds.includes(brkCategoryId));
+        const sport = DEMO_SPORTS.find((s) => s.id === brkSportId);
+        const roster =
+          players.length >= 2
+            ? players.slice(0, brkCount).map((p, idx) => ({
+                id: p.id,
+                name: p.displayName || p.fullName,
+                clubId: p.clubId,
+                clubName: DEMO_CLUBS.find((c) => c.id === p.clubId)?.name || p.clubId.toUpperCase(),
+                seed: idx + 1,
+                isTeam: false,
+              }))
+            : getCategoryRoster(brkSportId, brkCategoryId, brkCount);
+        const newBracket = generateKnockoutBracket({
+          sportId: brkSportId,
+          categoryId: brkCategoryId,
+          sportCode: sport?.code,
+          participants: roster,
+          drawMode: brkDrawMode,
+          isDemo: false,
+        });
+        await SupabaseDataService.upsertKnockoutBracketLive({
+          sportId: brkSportId,
+          categoryId: brkCategoryId,
+          drawMode: brkDrawMode,
+          bracket: newBracket,
+        });
+        onNotify(`Persisted ${brkDrawMode.toUpperCase()} knockout bracket for ${catName} in PostgreSQL.`);
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to persist knockout bracket to PostgreSQL.');
+      }
+      return;
+    }
+
     generateCategoryBracket({
       sportId: brkSportId,
       categoryId: brkCategoryId,
       participantCount: brkCount,
       drawMode: brkDrawMode,
     });
-    const catName =
-      DEMO_EVENT_CATEGORIES.find((c) => c.id === brkCategoryId)?.name || brkCategoryId;
     onNotify(`Generated ${brkDrawMode.toUpperCase()} knockout bracket for ${catName}.`);
   };
 
@@ -217,7 +261,23 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                if (isLiveMode()) {
+                  try {
+                    await SupabaseDataService.rescheduleOrCancelMatchLive({
+                      matchId: rescheduleId,
+                      action: 'reschedule',
+                      scheduledStart: newTime,
+                      venueId: newVenue,
+                      courtNumber: newCourt,
+                    });
+                    onNotify(`Rescheduled match in PostgreSQL.`);
+                    setRescheduleId(null);
+                  } catch (err: any) {
+                    onNotify(err?.message || 'Failed to reschedule match.');
+                  }
+                  return;
+                }
                 rescheduleMatch(rescheduleId, newTime, newVenue, newCourt);
                 onNotify(`Rescheduled match ${rescheduleId}.`);
                 setRescheduleId(null);
@@ -305,12 +365,23 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
                     <select
                       aria-label={`Assign umpire for ${match.matchNumber}`}
                       value={match.assignedOfficialId}
-                      onChange={(e) => {
-                        assignOfficialToMatch(match.id, e.target.value);
+                      onChange={async (e) => {
+                        const officialId = e.target.value;
+                        if (isLiveMode()) {
+                          try {
+                            await SupabaseDataService.assignUmpireLive(match.id, officialId);
+                            onNotify(`Assigned official for ${match.matchNumber} in PostgreSQL.`);
+                          } catch (err: any) {
+                            onNotify(err?.message || 'Failed to assign official.');
+                          }
+                          return;
+                        }
+                        assignOfficialToMatch(match.id, officialId);
                         onNotify(`Assigned official for ${match.matchNumber}.`);
                       }}
                       className="bg-[#080808] border border-[#303030] px-2 py-1 text-white max-w-[180px]"
                     >
+                      {!match.assignedOfficialId && <option value="">Select Official...</option>}
                       {activeOfficials.map((off) => (
                         <option key={off.id} value={off.id}>
                           {off.name}
@@ -352,7 +423,20 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
                     {match.status !== 'completed' && match.status !== 'cancelled' && (
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
+                          if (isLiveMode()) {
+                            try {
+                              await SupabaseDataService.rescheduleOrCancelMatchLive({
+                                matchId: match.id,
+                                action: 'cancel',
+                                reason: 'Cancelled by Master Admin',
+                              });
+                              onNotify(`Cancelled ${match.matchNumber} in PostgreSQL.`);
+                            } catch (err: any) {
+                              onNotify(err?.message || 'Failed to cancel match.');
+                            }
+                            return;
+                          }
                           cancelMatch(match.id, 'Cancelled by Master Admin');
                           onNotify(`Match ${match.matchNumber} cancelled.`);
                         }}

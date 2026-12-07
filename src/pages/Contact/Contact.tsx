@@ -82,9 +82,13 @@ export const Contact: React.FC = () => {
                 <Phone className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
                 <div>
                   <strong className="text-white block mb-0.5 font-condensed uppercase tracking-wider text-xs">Control Desk Line:</strong>
-                  <a href={`tel:${BRANDING.contact.phone}`} className="hover:text-primary transition-colors text-white font-mono">
-                    {BRANDING.contact.phone}
-                  </a>
+                  {BRANDING.contact.phone ? (
+                    <a href={`tel:${BRANDING.contact.phone}`} className="hover:text-primary transition-colors text-white font-mono">
+                      {BRANDING.contact.phone}
+                    </a>
+                  ) : (
+                    <span className="text-[#A1A1AA]">Official contact number — To Be Announced</span>
+                  )}
                 </div>
               </div>
 
@@ -92,9 +96,13 @@ export const Contact: React.FC = () => {
                 <Mail className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
                 <div>
                   <strong className="text-white block mb-0.5 font-condensed uppercase tracking-wider text-xs">Championship Desk:</strong>
-                  <a href={`mailto:${BRANDING.contact.email}`} className="hover:text-primary transition-colors text-white">
-                    {BRANDING.contact.email}
-                  </a>
+                  {BRANDING.contact.email ? (
+                    <a href={`mailto:${BRANDING.contact.email}`} className="hover:text-primary transition-colors text-white">
+                      {BRANDING.contact.email}
+                    </a>
+                  ) : (
+                    <span className="text-[#A1A1AA]">Official desk email — To Be Announced</span>
+                  )}
                 </div>
               </div>
 
@@ -102,9 +110,13 @@ export const Contact: React.FC = () => {
                 <Shield className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
                 <div>
                   <strong className="text-white block mb-0.5 font-condensed uppercase tracking-wider text-xs">Chief Referee & Officials:</strong>
-                  <a href={`mailto:${BRANDING.contact.officialsEmail}`} className="hover:text-primary transition-colors text-white">
-                    {BRANDING.contact.officialsEmail}
-                  </a>
+                  {BRANDING.contact.officialsEmail ? (
+                    <a href={`mailto:${BRANDING.contact.officialsEmail}`} className="hover:text-primary transition-colors text-white">
+                      {BRANDING.contact.officialsEmail}
+                    </a>
+                  ) : (
+                    <span className="text-[#A1A1AA]">Pending official secretariat release</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -137,13 +149,13 @@ export const Contact: React.FC = () => {
             </div>
 
             {submitted ? (
-              <div className="p-6 bg-[#0A0A0A] border border-emerald-500/40 text-center space-y-2 animate-fadeIn">
-                <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
+              <div className="p-6 bg-[#0A0A0A] border border-amber-500/40 text-center space-y-2 animate-fadeIn">
+                <CheckCircle2 className="w-10 h-10 text-amber-400 mx-auto" />
                 <h4 className="text-base font-condensed font-bold uppercase text-white tracking-wide">
-                  Enquiry Transmitted Successfully
+                  Preview Submission Recorded Locally (Pre-Launch Portal)
                 </h4>
                 <p className="text-xs text-[#A1A1AA] font-sans">
-                  Thank you. Your message has been received by the championship secretariat. A desk officer will respond to your registered email shortly.
+                  No backend mail relay is active during pre-launch preview. Official enquiries will route directly to the Championship Secretariat once organizer contact endpoints are published.
                 </p>
               </div>
             ) : (

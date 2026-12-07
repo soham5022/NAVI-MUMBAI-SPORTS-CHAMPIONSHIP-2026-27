@@ -61,7 +61,7 @@ export const ChessScoreboard: React.FC<ChessScoreboardProps> = ({
             <div className="w-8 h-8 rounded bg-[#F5F5F5] text-[#080808] flex items-center justify-center font-condensed font-black text-xs flex-shrink-0">
               W
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[10px] uppercase font-mono text-[#71717A] block">White Pieces</span>
               <h4 className="font-bold text-white text-sm truncate">{p1Name}</h4>
             </div>
@@ -74,7 +74,7 @@ export const ChessScoreboard: React.FC<ChessScoreboardProps> = ({
             <div className="w-8 h-8 rounded bg-[#171717] border border-[#3A3A3A] text-[#F5F5F5] flex items-center justify-center font-condensed font-black text-xs flex-shrink-0">
               B
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[10px] uppercase font-mono text-[#71717A] block">Black Pieces</span>
               <h4 className="font-bold text-white text-sm truncate">{p2Name}</h4>
             </div>

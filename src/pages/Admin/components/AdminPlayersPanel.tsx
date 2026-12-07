@@ -10,6 +10,8 @@ import { DEMO_SPORTS } from '../../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../../data/events';
 import { RegistrationService } from '../../../services/registration/registration.service';
 import { RegistrationImportResult } from '../../../services/registration/registration.types';
+import { isLiveMode } from '../../../config/app-mode';
+import { SupabaseDataService } from '../../../services/supabaseData.service';
 
 interface AdminPlayersPanelProps {
   onNotify: (msg: string) => void;
@@ -62,10 +64,29 @@ export const AdminPlayersPanel: React.FC<AdminPlayersPanelProps> = ({ onNotify }
     (c) => c.sportId === pairSportId && c.type !== 'individual'
   );
 
-  const handleAddPlayer = (e: React.FormEvent) => {
+  const handleAddPlayer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim()) return;
     const cat = DEMO_EVENT_CATEGORIES.find((c) => c.id === categoryId);
+
+    if (isLiveMode()) {
+      try {
+        await SupabaseDataService.upsertPlayerLive({
+          fullName,
+          clubId,
+          gender,
+          ageCategory: cat?.ageGroup || 'Open',
+          sportId,
+          categoryId,
+        });
+        onNotify(`Registered athlete ${fullName} into PostgreSQL (${cat?.name || categoryId}).`);
+        setFullName('');
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to register player in PostgreSQL.');
+      }
+      return;
+    }
+
     addPlayer({
       fullName,
       displayName: fullName,
@@ -79,15 +100,33 @@ export const AdminPlayersPanel: React.FC<AdminPlayersPanelProps> = ({ onNotify }
     setFullName('');
   };
 
-  const handleCreatePair = (e: React.FormEvent) => {
+  const handleCreatePair = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pairName.trim() || !pairMember1) return;
     const members = [pairMember1, ...(pairMember2 ? [pairMember2] : [])];
+    const resolvedCategoryId =
+      pairCategoryId || DEMO_EVENT_CATEGORIES.find((c) => c.sportId === pairSportId)?.id || '';
+    if (isLiveMode()) {
+      try {
+        await SupabaseDataService.createTeamLive({
+          name: pairName,
+          clubId: pairClubId,
+          categoryId: resolvedCategoryId,
+          memberPlayerIds: members,
+          captainPlayerId: pairMember1,
+        });
+        onNotify(`Created doubles pair / squad "${pairName}" in PostgreSQL.`);
+        setPairName('');
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to create team/pair in PostgreSQL.');
+      }
+      return;
+    }
     createTeamOrPair({
       name: pairName,
       clubId: pairClubId,
       sportId: pairSportId,
-      categoryId: pairCategoryId || DEMO_EVENT_CATEGORIES.find((c) => c.sportId === pairSportId)?.id || '',
+      categoryId: resolvedCategoryId,
       memberPlayerIds: members,
       captainPlayerId: pairMember1,
     });
@@ -116,8 +155,21 @@ export const AdminPlayersPanel: React.FC<AdminPlayersPanelProps> = ({ onNotify }
     handleValidateCsv(text);
   };
 
-  const handleCommitCsvImport = () => {
+  const handleCommitCsvImport = async () => {
     if (!importPreview || importPreview.successfulRecords.length === 0) return;
+    if (isLiveMode()) {
+      try {
+        const outcome = await SupabaseDataService.importRegistrationsLive(importPreview.successfulRecords);
+        onNotify(
+          `Imported ${importPreview.successfulRecords.length} rows into PostgreSQL (${outcome.playersAdded} new players, ${outcome.teamsCreated} pairs/teams).`
+        );
+        setImportPreview(null);
+        setCsvInput('');
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to import CSV rows into PostgreSQL.');
+      }
+      return;
+    }
     const outcome = importValidatedRegistrations(importPreview.successfulRecords);
     onNotify(
       `Imported ${importPreview.successfulRecords.length} rows (${outcome.playersAdded} new players, ${outcome.teamsCreated} pairs/teams).`
@@ -465,7 +517,20 @@ export const AdminPlayersPanel: React.FC<AdminPlayersPanelProps> = ({ onNotify }
                       {isEditing ? (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
+                            if (isLiveMode()) {
+                              try {
+                                await SupabaseDataService.updatePlayerLive(player.id, {
+                                  displayName: editDisplayName,
+                                  clubId: editClubId,
+                                });
+                                setEditingPlayerId(null);
+                                onNotify(`Updated ${editDisplayName} in PostgreSQL.`);
+                              } catch (err: any) {
+                                onNotify(err?.message || 'Failed to update athlete in PostgreSQL.');
+                              }
+                              return;
+                            }
                             updatePlayer(player.id, {
                               fullName: editDisplayName,
                               displayName: editDisplayName,

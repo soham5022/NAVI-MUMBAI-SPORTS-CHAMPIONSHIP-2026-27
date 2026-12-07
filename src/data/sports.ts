@@ -21,7 +21,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Early rounds: 21-point matches; group stage then knockout. Max 2 events per participant. Win by 2.',
     officialRuleBookId: 'rb-badminton',
     hostClub: 'Airoli Sports Association',
-    datesText: '11, 12 & 13 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'chess',
@@ -38,7 +38,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Swiss System — 5 rounds, ranked by points. Timing: 10+5 or 15+10 rapid format. Arbitrator decision final.',
     officialRuleBookId: 'rb-chess',
     hostClub: "Navi Mumbai Merchant's Gymkhana",
-    datesText: '2 & 3 Jan 2027',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'table-tennis',
@@ -55,7 +55,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Best of 5 games to 11 points; Final is Best of 7. 4–8 entries: Round Robin; 9+: Groups + Knockout.',
     officialRuleBookId: 'rb-table-tennis',
     hostClub: 'Airoli Sports Association',
-    datesText: '11, 12 & 13 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'carrom',
@@ -72,7 +72,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Best of 3 boards. 4–8 entries: Round Robin + Final; 9+: Groups + Semis + Final. Queen carried with cover.',
     officialRuleBookId: 'rb-carrom',
     hostClub: "Navi Mumbai Merchant's Gymkhana",
-    datesText: '2 & 3 Jan 2027',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'swimming',
@@ -89,7 +89,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Core events: 50m Freestyle, 4×50m Relay, 4×50m Medley. Electronic touchpads and lane timekeeper records.',
     officialRuleBookId: 'rb-swimming',
     hostClub: 'Nerul Gymkhana',
-    datesText: '9 & 10 Jan 2027',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'leather-cricket',
@@ -98,8 +98,8 @@ export const DEMO_SPORTS: Sport[] = [
     iconName: 'ShieldAlert',
     type: 'cricket',
     scoringType: 'cricket',
-    heroImage: 'https://images.unsplash.com/photo-1531415074868-036b1c57e329?q=80&w=1600&auto=format&fit=crop',
-    thumbnail: 'https://images.unsplash.com/photo-1531415074868-036b1c57e329?q=80&w=600&auto=format&fit=crop',
+    heroImage: 'https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?q=80&w=1600&auto=format&fit=crop',
+    thumbnail: 'https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?q=80&w=600&auto=format&fit=crop',
     description: 'Full-pitch leather ball cricket championship for affiliated men squads. Max 2 teams per club.',
     venueIds: ['venue-cricket-tba'],
     eventCategoryIds: DEMO_EVENT_CATEGORIES.filter((c) => c.sportId === 'leather-cricket').map((c) => c.id),
@@ -140,7 +140,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: '7-a-side (squad of 10); Group/Round Robin, Top 4 to Semis and Final. 8–10 minute halves; penalty shootout if drawn.',
     officialRuleBookId: 'rb-football',
     hostClub: 'Navi Mumbai Sports Association',
-    datesText: '25, 26 & 27 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'squash',
@@ -157,7 +157,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Best of 5 games (55+ category: best of 3). 4-6 players: Round Robin; 7-12: 2 Groups + Semi + Final. Rules per SRFI/PSA.',
     officialRuleBookId: 'rb-squash',
     hostClub: 'Airoli Sports Association',
-    datesText: '11, 12 & 13 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'crossfit',
@@ -174,7 +174,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: '3 WODs + Final Gauntlet. WOD1: AMRAP 10m; WOD2: Strength Challenge; WOD3: For-time circuit. Final: Top 6-8 per category.',
     officialRuleBookId: 'rb-crossfit',
     hostClub: 'Airoli Sports Association',
-    datesText: '11, 12 & 13 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'billiards-snooker',
@@ -191,7 +191,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Time/points-based frames depending on table availability. 4-6 entries: Round Robin; 7+: Groups + Semi + Final.',
     officialRuleBookId: 'rb-snooker',
     hostClub: 'Airoli Sports Association',
-    datesText: '11, 12 & 13 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'lawn-tennis',
@@ -208,7 +208,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Early rounds: 1 set to 6 games (tie-break at 6-6). Semis & Final: Best of 3 sets (3rd set 10-point match tie-break).',
     officialRuleBookId: 'rb-lawn-tennis',
     hostClub: 'Navi Mumbai Sports Association',
-    datesText: '25, 26 & 27 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'pickleball',
@@ -225,7 +225,7 @@ export const DEMO_SPORTS: Sport[] = [
     rulesSummary: 'Games to 11 points, win by 2; Semi-finals & Final best of 3 games. 4–8 entries: Round Robin; 9+: Groups + Knockout.',
     officialRuleBookId: 'rb-pickleball',
     hostClub: 'Navi Mumbai Sports Association',
-    datesText: '25, 26 & 27 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
   {
     id: 'ladies-turf-cricket',
@@ -234,14 +234,14 @@ export const DEMO_SPORTS: Sport[] = [
     iconName: 'Award',
     type: 'cricket',
     scoringType: 'cricket',
-    heroImage: 'https://images.unsplash.com/photo-1531415074868-036b1c57e329?q=80&w=1600&auto=format&fit=crop',
-    thumbnail: 'https://images.unsplash.com/photo-1531415074868-036b1c57e329?q=80&w=600&auto=format&fit=crop',
+    heroImage: 'https://images.unsplash.com/photo-1587280501635-68a0e82cd5ff?q=80&w=1600&auto=format&fit=crop',
+    thumbnail: 'https://images.unsplash.com/photo-1587280501635-68a0e82cd5ff?q=80&w=600&auto=format&fit=crop',
     description: "Women's championship cricket played on turf at NMSA Vashi. Max 2 teams per club.",
     venueIds: ['venue-nmsa-vashi'],
     eventCategoryIds: DEMO_EVENT_CATEGORIES.filter((c) => c.sportId === 'ladies-turf-cricket').map((c) => c.id),
     rulesSummary: 'Groups/Round Robin — every team plays each other once. Recommended: Top 2 from group to Semis then Final.',
     officialRuleBookId: 'rb-ladies-cricket',
     hostClub: 'Navi Mumbai Sports Association',
-    datesText: '25, 26 & 27 Dec 2026',
+    datesText: 'Dates To Be Announced',
   },
 ];

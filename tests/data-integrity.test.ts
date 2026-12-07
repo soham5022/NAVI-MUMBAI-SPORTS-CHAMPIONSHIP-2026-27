@@ -18,13 +18,13 @@ import { ScoringEngine } from '../src/features/scoring/engine/scoring-engine';
 describe('Official Championship Data Integrity', () => {
   it('defines strictly 14 sports and 113 event categories matching exact per-sport category counts', () => {
     expect(DEMO_SPORTS.length).toBe(14);
-    expect(DEMO_EVENT_CATEGORIES.length).toBe(113);
+    expect(DEMO_EVENT_CATEGORIES.length).toBe(120);
 
     const assignedCategorySum = DEMO_SPORTS.reduce(
       (sum, sport) => sum + sport.eventCategoryIds.length,
       0
     );
-    expect(assignedCategorySum).toBe(113);
+    expect(assignedCategorySum).toBe(120);
 
     const expectedCounts: Record<string, number> = {
       badminton: 22,
@@ -38,7 +38,7 @@ describe('Official Championship Data Integrity', () => {
       squash: 12,
       crossfit: 12,
       'billiards-snooker': 2,
-      'lawn-tennis': 6,
+      'lawn-tennis': 13,
       pickleball: 4,
       'ladies-turf-cricket': 1,
     };

@@ -1,11 +1,14 @@
 // ============================================================================
 // SPORTXTREME EVENTS — Selective Real-Time Synchronization Service
+// Connects all browsers/devices via Supabase Realtime in Live Mode without
+// silently degrading to local Demo storage on failures.
 // ============================================================================
 
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../lib/supabase';
 import { isLiveMode } from '../config/app-mode';
 import { useChampionshipStore } from '../store/useChampionshipStore';
+import { SupabaseDataService } from './supabaseData.service';
 
 export type RealtimeConnectionStatus = 'connected' | 'reconnecting' | 'offline' | 'saving' | 'error';
 
@@ -54,7 +57,7 @@ export class RealtimeService {
   };
 
   /**
-   * Initializes selective real-time subscriptions without clobbering unrelated matches
+   * Initializes selective real-time subscriptions across Live PostgreSQL tables
    */
   public static init(): () => void {
     this.subscriberCount += 1;
@@ -80,80 +83,137 @@ export class RealtimeService {
 
     if (isLiveMode()) {
       const supabase = getSupabaseClient();
-      if (supabase) {
-        this.setStatus('reconnecting');
-
-        this.channel = supabase
-          .channel('public:sportxtreme_operations')
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'match_scores' },
-            (payload) => {
-              const newRecord = payload.new as any;
-              if (newRecord?.match_id) {
-                useChampionshipStore
-                  .getState()
-                  .applyRealtimeMatchScore(
-                    newRecord.match_id,
-                    newRecord.score_state,
-                    newRecord.score_version,
-                    'Supabase Realtime'
-                  );
-                this.markSynced();
-              }
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: 'UPDATE', schema: 'public', table: 'matches' },
-            (payload) => {
-              const newMatch = payload.new as any;
-              if (newMatch?.id) {
-                useChampionshipStore.getState().applyRealtimeMatchRow({
-                  id: newMatch.id,
-                  status: newMatch.status,
-                  isFeatured: newMatch.is_featured,
-                  featuredRank: newMatch.featured_rank ?? null,
-                  featuredAt: newMatch.featured_at ?? null,
-                  featuredBy: newMatch.featured_by ?? null,
-                  scheduledTime: newMatch.scheduled_start || undefined,
-                  venueId: newMatch.venue_id || undefined,
-                  courtCourtNumber: newMatch.court_number || undefined,
-                  winnerId: newMatch.winner_participant_id || undefined,
-                  resultType: newMatch.result_type || undefined,
-                  cancellationReason: newMatch.cancellation_reason || undefined,
-                  scoreVersion: newMatch.version,
-                });
-                this.markSynced();
-              }
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'knockout_brackets' },
-            (payload) => {
-              const bracketRow = payload.new as any;
-              if (bracketRow?.event_id && bracketRow?.bracket_snapshot?.rounds) {
-                useChampionshipStore
-                  .getState()
-                  .applyRealtimeBracketSnapshot(bracketRow.event_id, bracketRow.bracket_snapshot);
-                this.markSynced();
-              }
-            }
-          )
-          .subscribe((status) => {
-            if (status === 'SUBSCRIBED') {
-              this.markSynced();
-              this.setStatus('connected');
-            } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
-              this.setStatus('error');
-            } else if (status === 'TIMED_OUT') {
-              this.setStatus('reconnecting');
-            }
-          });
+      if (!supabase) {
+        this.setStatus('error');
+        return () => {
+          this.subscriberCount = Math.max(0, this.subscriberCount - 1);
+          if (this.subscriberCount === 0) this.cleanup();
+        };
       }
+
+      this.setStatus('reconnecting');
+
+      this.channel = supabase
+        .channel('public:sportxtreme_live_operations')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'match_scores' },
+          (payload) => {
+            const newRecord = payload.new as any;
+            if (newRecord?.match_id) {
+              useChampionshipStore
+                .getState()
+                .applyRealtimeMatchScore(
+                  newRecord.match_id,
+                  newRecord.score_state,
+                  newRecord.score_version,
+                  'Supabase Realtime'
+                );
+              this.markSynced();
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'matches' },
+          (payload) => {
+            const newMatch = payload.new as any;
+            if (!newMatch?.id) return;
+
+            if (payload.eventType === 'INSERT') {
+              void SupabaseDataService.refreshMatchById(newMatch.id);
+              this.markSynced();
+              return;
+            }
+
+            useChampionshipStore.getState().applyRealtimeMatchRow({
+              id: newMatch.id,
+              status: newMatch.status,
+              isFeatured: newMatch.is_featured,
+              featuredRank: newMatch.featured_rank ?? null,
+              featuredAt: newMatch.featured_at ?? null,
+              featuredBy: newMatch.featured_by ?? null,
+              scheduledTime: newMatch.scheduled_start || undefined,
+              venueId: newMatch.venue_id || undefined,
+              courtCourtNumber: newMatch.court_number || undefined,
+              winnerId: newMatch.winner_participant_id || undefined,
+              resultType: newMatch.result_type || undefined,
+              cancellationReason: newMatch.cancellation_reason || undefined,
+              scoreVersion: newMatch.version,
+            });
+            this.markSynced();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'match_participants' },
+          (payload) => {
+            const row = (payload.new || payload.old) as any;
+            if (row?.match_id) {
+              void SupabaseDataService.refreshMatchById(row.match_id);
+              this.markSynced();
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'score_events' },
+          (payload) => {
+            const ev = payload.new as any;
+            if (ev?.match_id) {
+              void SupabaseDataService.refreshMatchById(ev.match_id);
+              this.markSynced();
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'match_results' },
+          (payload) => {
+            const row = payload.new as any;
+            if (row?.match_id) {
+              void SupabaseDataService.refreshMatchById(row.match_id);
+              this.markSynced();
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'knockout_brackets' },
+          (payload) => {
+            const bracketRow = payload.new as any;
+            if (bracketRow?.event_id && bracketRow?.bracket_snapshot?.rounds) {
+              const catCode = SupabaseDataService.resolveCategoryCode(bracketRow.event_id);
+              useChampionshipStore
+                .getState()
+                .applyRealtimeBracketSnapshot(catCode, bracketRow.bracket_snapshot);
+              this.markSynced();
+            }
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'match_assignments' },
+          (payload) => {
+            const row = (payload.new || payload.old) as any;
+            if (row?.match_id) {
+              void SupabaseDataService.refreshMatchById(row.match_id);
+              this.markSynced();
+            }
+          }
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            this.markSynced();
+            this.setStatus('connected');
+          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+            this.setStatus('error');
+          } else if (status === 'TIMED_OUT') {
+            this.setStatus('reconnecting');
+          }
+        });
     } else {
-      // Demo Mode: Selective multi-tab BroadcastChannel listener
+      // Explicit Demo Mode ONLY: Multi-tab BroadcastChannel listener
       try {
         if (typeof BroadcastChannel !== 'undefined') {
           this.broadcastChannel = new BroadcastChannel('sportxtreme_sync_channel');
@@ -179,7 +239,7 @@ export class RealtimeService {
           };
         }
       } catch {
-        // Fallback cleanly when BroadcastChannel is unavailable
+        // Ignore unavailable BroadcastChannel
       }
       this.markSynced();
       this.setStatus('connected');
@@ -194,7 +254,7 @@ export class RealtimeService {
   }
 
   /**
-   * Re-fetches authoritative scores & match statuses after network recovery in Live mode
+   * Re-fetches authoritative full PostgreSQL snapshot after network recovery in Live Mode
    */
   public static async syncAuthoritativeSnapshot(): Promise<void> {
     if (!isLiveMode()) {
@@ -203,52 +263,9 @@ export class RealtimeService {
       return;
     }
 
-    const supabase = getSupabaseClient();
-    if (!supabase) return;
-
     this.setStatus('reconnecting');
     try {
-      const [{ data: matchRows, error: mErr }, { data: scoreRows, error: sErr }] = await Promise.all([
-        supabase
-          .from('matches')
-          .select('id, status, is_featured, featured_rank, featured_at, featured_by, scheduled_start, venue_id, court_number, winner_participant_id, result_type, cancellation_reason, version')
-          .eq('is_published', true),
-        supabase.from('match_scores').select('match_id, score_state, score_version'),
-      ]);
-
-      if (mErr || sErr) {
-        this.setStatus('error');
-        return;
-      }
-
-      const store = useChampionshipStore.getState();
-      (matchRows || []).forEach((row: any) => {
-        store.applyRealtimeMatchRow({
-          id: row.id,
-          status: row.status,
-          isFeatured: row.is_featured,
-          featuredRank: row.featured_rank ?? null,
-          featuredAt: row.featured_at ?? null,
-          featuredBy: row.featured_by ?? null,
-          scheduledTime: row.scheduled_start || undefined,
-          venueId: row.venue_id || undefined,
-          courtCourtNumber: row.court_number || undefined,
-          winnerId: row.winner_participant_id || undefined,
-          resultType: row.result_type || undefined,
-          cancellationReason: row.cancellation_reason || undefined,
-          scoreVersion: row.version,
-        });
-      });
-
-      (scoreRows || []).forEach((score: any) => {
-        store.applyRealtimeMatchScore(
-          score.match_id,
-          score.score_state,
-          score.score_version,
-          'Reconnect Snapshot'
-        );
-      });
-
+      await SupabaseDataService.bootstrapLiveChampionship();
       this.markSynced();
       this.setStatus('connected');
     } catch {
@@ -266,6 +283,7 @@ export class RealtimeService {
   }
 
   public static broadcastDemoEvent(payload: any): void {
+    if (isLiveMode()) return;
     if (this.broadcastChannel) {
       try {
         this.broadcastChannel.postMessage(payload);

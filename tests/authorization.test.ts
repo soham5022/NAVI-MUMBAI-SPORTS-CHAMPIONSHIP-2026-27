@@ -2,7 +2,10 @@
 // SPORTXTREME EVENTS — Authorization & Access Control Unit Tests
 // ============================================================================
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+vi.hoisted(() => {
+  vi.stubEnv('VITE_APP_MODE', 'demo');
+});
 import { AuthService, OfficialUser } from '../src/services/auth.service';
 
 describe('Authorization & Role Access Control', () => {

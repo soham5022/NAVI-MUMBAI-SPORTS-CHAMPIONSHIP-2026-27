@@ -7,6 +7,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { isDemoToolsAllowed } from '../../config/app-mode';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { DEMO_SPORTS } from '../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../data/events';
@@ -35,6 +36,47 @@ import {
 } from 'lucide-react';
 
 export const DemoControl: React.FC = () => {
+  if (!isDemoToolsAllowed()) {
+    return (
+      <div className="min-h-[75vh] bg-[#080808] text-[#F5F5F5] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-[#0F0F0F] border border-[#FF0000]/50 p-8 space-y-4">
+          <div className="flex items-center gap-3 text-[#FF0000]">
+            <ShieldAlert className="w-8 h-8 flex-shrink-0" />
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-widest">
+                RESTRICTED INTERNAL DEVELOPMENT ROUTE
+              </div>
+              <h1 className="text-2xl font-condensed font-black uppercase text-white">
+                Demo Controller Not Publicly Accessible
+              </h1>
+            </div>
+          </div>
+          <p className="text-sm text-[#A1A1AA]">
+            Simulated score mutation controls are restricted to local development and isolated test runs. Spectators can follow published scores on the Live Scores hub, and authorized officials must sign in via Supabase Authentication.
+          </p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Link
+              to="/live-scores"
+              className="px-5 py-2.5 bg-[#FF0000] hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider"
+            >
+              View Live Scores
+            </Link>
+            <Link
+              to="/officials"
+              className="px-5 py-2.5 bg-[#1B1B1B] border border-[#333333] text-white text-xs font-bold uppercase tracking-wider"
+            >
+              Officials Portal
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <DemoControlWorkspace />;
+};
+
+const DemoControlWorkspace: React.FC = () => {
   const {
     matches,
     brackets,

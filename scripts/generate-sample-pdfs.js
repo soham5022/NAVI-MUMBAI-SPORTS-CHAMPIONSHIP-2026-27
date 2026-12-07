@@ -9,30 +9,29 @@ if (!fs.existsSync(outDir)) {
 function createPdfBuffer(title, subtitle, sport, sections) {
   let contentStream = `
 BT
-/F1 20 Tf
+/F1 18 Tf
 50 740 Td
 (${title.replace(/[()]/g, '')}) Tj
 ET
 
 BT
-/F2 12 Tf
+/F2 11 Tf
 50 715 Td
 (${subtitle.replace(/[()]/g, '')}) Tj
 ET
 
 BT
 /F1 10 Tf
-50 690 Td
-(ORGANIZED BY: AIROLI SPORTS ASSOCIATION | MANAGED BY: SPORTS XTREME EVENTS) Tj
+50 692 Td
+(MANAGED BY: SPORTXTREME EVENTS - THE PLAN BEHIND THE PLAY) Tj
 ET
 
 BT
 /F1 9 Tf
-50 675 Td
-(STATUS: PROTOTYPE DEMONSTRATION DOCUMENT - OFFICIAL RULES WILL BE SUPPLIED BEFORE EVENT) Tj
+50 676 Td
+(STATUS: SAMPLE FORMAT PREVIEW - OFFICIAL TOURNAMENT CIRCULARS PENDING CONFIRMATION) Tj
 ET
 
-% Horizontal divider line
 0.8 0.8 0.8 RG
 2 w
 50 660 m 562 660 l S
@@ -64,19 +63,16 @@ ET
     y -= 12;
   }
 
-  // Footer watermark
   contentStream += `
 BT
 /F1 8 Tf
 0.6 0.6 0.6 rg
 50 40 Td
-(Navi Mumbai Inter Club Sports Championship 2026-27 | Sports Xtreme Platform Preview | Document ID: SX-DOC-${Date.now().toString().slice(-6)}) Tj
+(Navi Mumbai Sports Championship 2026-27 | ${sport} Sample Reference | SPORTXTREME EVENTS) Tj
 ET
 `;
 
   const streamLength = Buffer.byteLength(contentStream, 'utf-8');
-
-  // Build PDF objects with byte offsets
   let pdf = `%PDF-1.4\n`;
   const offsets = [];
 
@@ -105,154 +101,237 @@ ET
 const docs = [
   {
     fileName: 'general-championship-handbook.pdf',
-    title: 'GENERAL CHAMPIONSHIP HANDBOOK & CODE OF CONDUCT',
-    subtitle: 'Navi Mumbai Inter Club Sports Championship 2026-27',
-    sport: 'All Sports',
+    title: 'GENERAL CHAMPIONSHIP RULES & CODE OF CONDUCT',
+    subtitle: 'Navi Mumbai Sports Championship 2026-27 (Sample Reference)',
+    sport: 'General Championship',
     sections: [
       {
-        heading: '1. Championship Scope & Governance',
+        heading: '1. Championship Governance & Conduct',
         lines: [
-          '- Matches are played between registered individual participants or registered teams.',
-          '- Clubs represent the sporting affiliation of registered participants, not match entities.',
-          '- Participants from the same club may compete against one another in knockouts/draws.',
-          '- The tournament follows international federation guidelines adapted for local conditions.'
-        ]
+          '- Matches are contested between eligible individual participants, pairs, or teams.',
+          '- Participating clubs represent athlete affiliation on scoreboards and standings.',
+          '- Assigned match officials decisions on the court or field are final and binding.',
+        ],
       },
       {
-        heading: '2. Eligibility & Club Affiliation',
+        heading: '2. Reporting & Eligibility',
         lines: [
-          '- Every player must be validly registered with their respective affiliated sports club.',
-          '- Photo ID verification is conducted prior to match reporting at the official desk.',
-          '- Strict age group verification applies for Under-14 and Under-17 categories.'
-        ]
+          '- Competitors report 15-30 minutes ahead of confirmed match calls.',
+          '- Valid club endorsement and age-group verification apply to youth divisions.',
+        ],
       },
-      {
-        heading: '3. Official Reporting & Walkovers',
-        lines: [
-          '- Participants must report at the designated venue 30 minutes prior to scheduled match time.',
-          '- A 15-minute grace period will be allowed before a walkover is awarded by the chief referee.'
-        ]
-      }
-    ]
+    ],
   },
   {
     fileName: 'badminton-technical-rules.pdf',
-    title: 'BADMINTON TECHNICAL REGULATIONS & DRAW RULES',
-    subtitle: 'Men Singles, Women Singles, Doubles & Mixed Doubles Categories',
+    title: 'BADMINTON TECHNICAL REGULATIONS',
+    subtitle: 'Sample Format Preview across 22 Knockout Categories',
     sport: 'Badminton',
     sections: [
       {
-        heading: '1. Scoring System & Sets',
+        heading: '1. Scoring Format',
         lines: [
-          '- Best of 3 games of 21 points each using the Badminton World Federation (BWF) rally point system.',
-          '- At 20-all, the side which gains a 2-point lead first wins that game up to a maximum of 30 points.',
-          '- Interval of 60 seconds when the leading score reaches 11 points in each game.'
-        ]
+          '- Standard 21-point rally point games with 2-point clear win margin up to 30 points.',
+          '- Championship knockout bracket progression managed category-by-category.',
+        ],
       },
-      {
-        heading: '2. Equipment & Shuttlecocks',
-        lines: [
-          '- Official tournament approved Yonex AS-30 feathered shuttlecocks will be provided.',
-          '- Players must wear non-marking court shoes inside the indoor hall.'
-        ]
-      },
-      {
-        heading: '3. Umpiring & Demo Score Reporting',
-        lines: [
-          '- Assigned court umpire maintains official score sheet and inputs live point tally into SX Live app.'
-        ]
-      }
-    ]
+    ],
   },
   {
-    fileName: 'cricket-tournament-regulations.pdf',
-    title: 'T20 CRICKET TOURNAMENT PLAYING CONDITIONS',
-    subtitle: 'Open Category Inter-Club Championship Format',
-    sport: 'Cricket',
+    fileName: 'table-tennis-rules.pdf',
+    title: 'TABLE TENNIS TECHNICAL REGULATIONS',
+    subtitle: 'Sample Format Preview across 18 Categories',
+    sport: 'Table Tennis',
     sections: [
       {
-        heading: '1. Match Duration & Over Limits',
+        heading: '1. Match & Scoring Format',
         lines: [
-          '- Matches will be played under 20 Overs-per-side white leather ball regulations.',
-          '- Maximum of 4 overs per bowler. Powerplay covers overs 1 through 6 with fielding restrictions.',
-          '- In case of rain or lighting stoppage, minimum 5 overs per side constitutes a completed match.'
-        ]
+          '- Best of 5 games (11 points per game); Championship Final Best of 7 games.',
+          '- Alternate 2 serves per side; 2-point lead required from 10-all deuce.',
+        ],
       },
-      {
-        heading: '2. Squad & Team Composition',
-        lines: [
-          '- 15-member declared squad with 11 on field and up to 1 concussion / impact substitute.',
-          '- Standard ICC playing conditions apply with local venue ground rules for boundaries.'
-        ]
-      }
-    ]
+    ],
   },
   {
-    fileName: 'football-disciplinary-code.pdf',
-    title: 'FOOTBALL 7v7 & 11v11 COMPETITION RULES',
-    subtitle: 'Championship League and Knockout Directives',
+    fileName: 'squash-rules.pdf',
+    title: 'SQUASH TECHNICAL REGULATIONS',
+    subtitle: 'Sample Format Preview across 12 Categories',
+    sport: 'Squash',
+    sections: [
+      {
+        heading: '1. Match & Scoring Format',
+        lines: [
+          '- PAR 11 scoring: Best of 5 games (Best of 3 for 55+ Veterans divisions).',
+          '- Contested across independent category knockout brackets.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'lawn-tennis-rules.pdf',
+    title: 'LAWN TENNIS TECHNICAL REGULATIONS',
+    subtitle: 'Sample Format Preview across 6 Categories',
+    sport: 'Lawn Tennis',
+    sections: [
+      {
+        heading: '1. Scoring & Tie-Break Conditions',
+        lines: [
+          '- Early rounds: 1 set to 6 games (tie-break at 6-6); Semis/Final: Best of 3 sets.',
+          '- Standard tennis scoring 15-30-40-Deuce-Advantage.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'pickleball-rules.pdf',
+    title: 'PICKLEBALL CHAMPIONSHIP REGULATIONS',
+    subtitle: 'Sample Format Preview across 4 Open Categories',
+    sport: 'Pickleball',
+    sections: [
+      {
+        heading: '1. Scoring Format',
+        lines: [
+          '- Games played to 11 points win by 2; Semi-finals and Finals Best of 3 games.',
+          '- Non-Volley Zone kitchen faults enforced per standard referee protocols.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'chess-rules.pdf',
+    title: 'RAPID CHESS TOURNAMENT RULES',
+    subtitle: 'Sample Format Preview across 4 Categories',
+    sport: 'Chess',
+    sections: [
+      {
+        heading: '1. Pairing & Timing',
+        lines: [
+          '- FIDE Rapid Chess timing (10+5 or 15+10) with arbiter supervision.',
+          '- Independent Open & U15 categories maintained per division.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'carrom-rules.pdf',
+    title: 'CARROM TOURNAMENT REGULATIONS',
+    subtitle: 'Sample Format Preview across 5 Categories',
+    sport: 'Carrom',
+    sections: [
+      {
+        heading: '1. Board Format & Scoring',
+        lines: [
+          '- Best of 3 boards or points cap under Indian Carrom Federation guidelines.',
+          '- Queen value 3 points subject to valid cover before final coin.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'snooker-rules.pdf',
+    title: 'BILLIARDS & SNOOKER REGULATIONS',
+    subtitle: 'Sample Format Preview across 2 Open Categories',
+    sport: 'Billiards / Snooker',
+    sections: [
+      {
+        heading: '1. Frame Play Format',
+        lines: [
+          '- Frame-based knockout competition with live highest break tracking.',
+          '- Official marker & referee decisions final on fouls and respots.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'football-rules.pdf',
+    title: 'FOOTBALL 7-A-SIDE TOURNAMENT RULES',
+    subtitle: 'Sample Format Preview — Open Category',
     sport: 'Football',
     sections: [
       {
-        heading: '1. Match Timing & Extra Time',
+        heading: '1. Match Timing & Tiebreaks',
         lines: [
-          '- Group stage matches: 35 minutes each half with a 10-minute interval.',
-          '- Knockout stage: Direct penalty shootout (5 kicks each) if level at end of normal regulation time.'
-        ]
+          '- Two regulation halves with rolling substitutions.',
+          '- Direct penalty shootout decides tied knockout fixtures.',
+        ],
       },
-      {
-        heading: '2. Substitutions & Disciplinary Protocols',
-        lines: [
-          '- Up to 5 substitutions permitted in 3 stoppage windows.',
-          '- Two yellow cards in consecutive group matches incur an automatic one-match suspension.'
-        ]
-      }
-    ]
+    ],
   },
   {
-    fileName: 'athletics-event-guidelines.pdf',
-    title: 'TRACK & FIELD TECHNICAL RULES & SCHEDULING',
-    subtitle: '100m, 200m, 400m, Long Jump & Shot Put Categories',
-    sport: 'Athletics',
-    sections: [
-      {
-        heading: '1. Timing and Electronic Start System',
-        lines: [
-          '- Fully automatic timing (FAT) with photo-finish capture for all track sprint heats and finals.',
-          '- False start rule: Any participant responsible for a false start shall be immediately disqualified.'
-        ]
-      },
-      {
-        heading: '2. Field Events (Long Jump & Throws)',
-        lines: [
-          '- Each competitor receives 3 preliminary attempts; top 8 qualifiers receive 3 additional attempts.',
-          '- Longest valid jump or throw among all attempts determines the final championship podium.'
-        ]
-      }
-    ]
-  },
-  {
-    fileName: 'swimming-safety-protocol.pdf',
-    title: 'AQUATIC CENTRE TECHNICAL GUIDELINES & SAFETY',
-    subtitle: '50m Freestyle, Backstroke, Butterfly, Breaststroke & Relay',
+    fileName: 'swimming-rules.pdf',
+    title: 'SWIMMING TECHNICAL DIRECTIVES',
+    subtitle: 'Sample Format Preview across 24 Individual & Relay Events',
     sport: 'Swimming',
     sections: [
       {
-        heading: '1. Stroke Rules & Starting Signals',
+        heading: '1. Time Trials & Relays',
         lines: [
-          '- FINA/World Aquatics rules govern turn techniques, stroke legality and finish touch pads.',
-          '- One-start rule applies to all individual heats. False start results in disqualification.'
-        ]
+          '- Touchpad & lane timekeeper timing across 50m Free, 4x50m Medley & Freestyle Relays.',
+          '- FINA/World Aquatics start and turn disqualifications apply.',
+        ],
       },
+    ],
+  },
+  {
+    fileName: 'crossfit-rules.pdf',
+    title: 'CROSSFIT CHAMPIONSHIP WOD GUIDE',
+    subtitle: 'Sample Format Preview across 12 RX, Competitive & Scaled Divisions',
+    sport: 'CrossFit',
+    sections: [
       {
-        heading: '2. Lifeguard & Medical Readiness',
+        heading: '1. WOD Scoring & Gauntlet',
         lines: [
-          '- Certified life-safety squad stationed at deep and shallow ends during warmups and competitive heats.',
-          '- Swimmers must clear the competition pool immediately upon completing their heat.'
-        ]
-      }
-    ]
-  }
+          '- Cumulative event points across AMRAP, Strength & Conditioning workouts.',
+          '- Top qualifiers per division advance to Final Fitness Gauntlet.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'ladies-cricket-rules.pdf',
+    title: 'LADIES TURF CRICKET PLAYING CONDITIONS',
+    subtitle: 'Sample Format Preview — Women Open',
+    sport: 'Ladies Turf Cricket',
+    sections: [
+      {
+        heading: '1. Overs & Squad Conditions',
+        lines: [
+          '- Turf overs format with knockout elimination from Semi-Finals onward.',
+          '- Standard umpiring rules for wide/no-ball and super over ties.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'tennis-ball-cricket-rules.pdf',
+    title: 'TENNIS CRICKET (MEN) PLAYING CONDITIONS',
+    subtitle: 'Sample Format Preview — Men Open',
+    sport: 'Tennis Cricket',
+    sections: [
+      {
+        heading: '1. Match & Super Over Rules',
+        lines: [
+          '- 6 overs per innings with designated Powerplay overs and bowling limits.',
+          '- Knockout ties decided by hit-the-wicket or super over protocol.',
+        ],
+      },
+    ],
+  },
+  {
+    fileName: 'leather-ball-cricket-rules.pdf',
+    title: 'LEATHER BALL CRICKET T10 REGULATIONS',
+    subtitle: 'Sample Format Preview — Men Open',
+    sport: 'Leather Cricket',
+    sections: [
+      {
+        heading: '1. Match Conditions',
+        lines: [
+          '- T10 championship conditions with Powerplay fielding restrictions.',
+          '- Super Over decider applied for tied knockout fixtures.',
+        ],
+      },
+    ],
+  },
 ];
 
 for (const d of docs) {
@@ -261,4 +340,3 @@ for (const d of docs) {
   fs.writeFileSync(filePath, buffer);
   console.log(`Generated sample PDF: ${d.fileName} (${buffer.length} bytes)`);
 }
-

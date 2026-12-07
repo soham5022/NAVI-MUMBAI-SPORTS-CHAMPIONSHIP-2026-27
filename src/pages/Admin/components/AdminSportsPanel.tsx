@@ -7,6 +7,8 @@ import { Sliders, CheckCircle2, Ban, Search } from 'lucide-react';
 import { useChampionshipStore } from '../../../store/useChampionshipStore';
 import { DEMO_SPORTS } from '../../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../../data/events';
+import { isLiveMode } from '../../../config/app-mode';
+import { SupabaseDataService } from '../../../services/supabaseData.service';
 
 interface AdminSportsPanelProps {
   onNotify: (msg: string) => void;
@@ -36,6 +38,29 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
   const editingCfg = editingCat
     ? getCategoryRuleConfig(editingCat.sportId, editingCat.id)
     : null;
+
+  const persistRuleChange = async (
+    sportId: string,
+    categoryId: string,
+    updates: Record<string, unknown>,
+    successMsg: string
+  ) => {
+    updateCategoryRuleConfig(sportId, categoryId, updates as any);
+    if (isLiveMode()) {
+      try {
+        const merged = {
+          ...getCategoryRuleConfig(sportId, categoryId),
+          ...updates,
+        };
+        await SupabaseDataService.updateEventRulesLive(categoryId, merged as Record<string, unknown>);
+        onNotify(`${successMsg} (Saved to PostgreSQL)`);
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to persist category scoring rules in PostgreSQL.');
+      }
+      return;
+    }
+    onNotify(successMsg);
+  };
 
   return (
     <div className="space-y-6">
@@ -74,7 +99,16 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    if (isLiveMode()) {
+                      try {
+                        await SupabaseDataService.toggleSportOrEventLive('sport', sport.id, isDisabled);
+                        onNotify(`${sport.name} ${isDisabled ? 'enabled' : 'disabled'} in PostgreSQL.`);
+                      } catch (err: any) {
+                        onNotify(err?.message || 'Failed to update sport status.');
+                      }
+                      return;
+                    }
                     toggleSportEnabled(sport.id);
                     onNotify(`${sport.name} ${isDisabled ? 'enabled' : 'disabled'}.`);
                   }}
@@ -122,10 +156,12 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
                   max={50}
                   value={editingCfg.targetPoints}
                   onChange={(e) => {
-                    updateCategoryRuleConfig(editingCat.sportId, editingCat.id, {
-                      targetPoints: Number(e.target.value) || 21,
-                    });
-                    onNotify(`Updated points rule for ${editingCat.name}.`);
+                    void persistRuleChange(
+                      editingCat.sportId,
+                      editingCat.id,
+                      { targetPoints: Number(e.target.value) || 21 },
+                      `Updated points rule for ${editingCat.name}.`
+                    );
                   }}
                   className="w-full bg-[#080808] border border-[#303030] px-3 py-2 text-white"
                 />
@@ -138,10 +174,12 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
                 <select
                   value={editingCfg.bestOfSets}
                   onChange={(e) => {
-                    updateCategoryRuleConfig(editingCat.sportId, editingCat.id, {
-                      bestOfSets: Number(e.target.value),
-                    });
-                    onNotify(`Updated sets format for ${editingCat.name}.`);
+                    void persistRuleChange(
+                      editingCat.sportId,
+                      editingCat.id,
+                      { bestOfSets: Number(e.target.value) },
+                      `Updated sets format for ${editingCat.name}.`
+                    );
                   }}
                   className="w-full bg-[#080808] border border-[#303030] px-3 py-2 text-white"
                 >
@@ -159,10 +197,12 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
                 <button
                   type="button"
                   onClick={() => {
-                    updateCategoryRuleConfig(editingCat.sportId, editingCat.id, {
-                      winByTwo: !editingCfg.winByTwo,
-                    });
-                    onNotify(`Updated deuce rule for ${editingCat.name}.`);
+                    void persistRuleChange(
+                      editingCat.sportId,
+                      editingCat.id,
+                      { winByTwo: !editingCfg.winByTwo },
+                      `Updated deuce rule for ${editingCat.name}.`
+                    );
                   }}
                   className={`w-full py-2 px-3 font-bold border ${
                     editingCfg.winByTwo
@@ -184,10 +224,12 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
                   max={50}
                   value={editingCfg.maxOvers}
                   onChange={(e) => {
-                    updateCategoryRuleConfig(editingCat.sportId, editingCat.id, {
-                      maxOvers: Number(e.target.value) || 6,
-                    });
-                    onNotify(`Updated overs for ${editingCat.name}.`);
+                    void persistRuleChange(
+                      editingCat.sportId,
+                      editingCat.id,
+                      { maxOvers: Number(e.target.value) || 6 },
+                      `Updated overs for ${editingCat.name}.`
+                    );
                   }}
                   className="w-full bg-[#080808] border border-[#303030] px-3 py-2 text-white"
                 />
@@ -203,10 +245,12 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
                   max={12}
                   value={editingCfg.maxBoards}
                   onChange={(e) => {
-                    updateCategoryRuleConfig(editingCat.sportId, editingCat.id, {
-                      maxBoards: Number(e.target.value) || 8,
-                    });
-                    onNotify(`Updated max boards for ${editingCat.name}.`);
+                    void persistRuleChange(
+                      editingCat.sportId,
+                      editingCat.id,
+                      { maxBoards: Number(e.target.value) || 8 },
+                      `Updated max boards for ${editingCat.name}.`
+                    );
                   }}
                   className="w-full bg-[#080808] border border-[#303030] px-3 py-2 text-white"
                 />
@@ -222,10 +266,12 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
                   max={45}
                   value={editingCfg.halfDurationMinutes}
                   onChange={(e) => {
-                    updateCategoryRuleConfig(editingCat.sportId, editingCat.id, {
-                      halfDurationMinutes: Number(e.target.value) || 20,
-                    });
-                    onNotify(`Updated half duration for ${editingCat.name}.`);
+                    void persistRuleChange(
+                      editingCat.sportId,
+                      editingCat.id,
+                      { halfDurationMinutes: Number(e.target.value) || 20 },
+                      `Updated half duration for ${editingCat.name}.`
+                    );
                   }}
                   className="w-full bg-[#080808] border border-[#303030] px-3 py-2 text-white"
                 />
@@ -307,7 +353,20 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
+                          if (isLiveMode()) {
+                            try {
+                              await SupabaseDataService.toggleSportOrEventLive(
+                                'event',
+                                cat.id,
+                                disabledCategoryIds.includes(cat.id)
+                              );
+                              onNotify(`Updated ${cat.name} status in PostgreSQL.`);
+                            } catch (err: any) {
+                              onNotify(err?.message || 'Failed to update category status.');
+                            }
+                            return;
+                          }
                           toggleCategoryEnabled(cat.id);
                           onNotify(`Toggled visibility for ${cat.name}.`);
                         }}

@@ -8,6 +8,7 @@ import { useChampionshipStore } from '../../../store/useChampionshipStore';
 import { DEMO_SPORTS } from '../../../data/sports';
 import { OfficialRole } from '../../../types/database.types';
 import { isLiveMode } from '../../../config/app-mode';
+import { SupabaseDataService } from '../../../services/supabaseData.service';
 
 interface AdminUmpiresPanelProps {
   onNotify: (msg: string) => void;
@@ -21,6 +22,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
   );
   const toggleOfficialActive = useChampionshipStore((s) => s.toggleOfficialActive);
 
+  const [authUuid, setAuthUuid] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<OfficialRole>('umpire');
@@ -33,9 +35,35 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
     );
   };
 
-  const handleCreateOfficial = (e: React.FormEvent) => {
+  const handleCreateOfficial = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.trim()) return;
+
+    if (isLiveMode()) {
+      if (!authUuid.trim()) {
+        onNotify('Supabase Auth User UUID is required in Live Mode.');
+        return;
+      }
+      try {
+        await SupabaseDataService.provisionOfficialLive({
+          profileId: authUuid.trim(),
+          name,
+          email,
+          role,
+          federation,
+          assignedSportIds: selectedSports,
+        });
+        onNotify(`Provisioned official account ${name} in PostgreSQL.`);
+        setAuthUuid('');
+        setName('');
+        setEmail('');
+        setFederation('');
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to provision official account.');
+      }
+      return;
+    }
+
     createOfficial({
       name,
       email,
@@ -49,10 +77,31 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
     setFederation('');
   };
 
-  const handleToggleExistingSport = (officialId: string, sportId: string, current: string[]) => {
+  const handleToggleExistingSport = async (officialId: string, sportId: string, current: string[]) => {
     const nextSports = current.includes(sportId)
       ? current.filter((id) => id !== sportId)
       : [...current, sportId];
+
+    if (isLiveMode()) {
+      const target = officials.find((o) => o.id === officialId);
+      if (!target) return;
+      try {
+        await SupabaseDataService.provisionOfficialLive({
+          profileId: target.id,
+          name: target.name,
+          email: target.email,
+          role: target.role,
+          federation: target.federation,
+          assignedSportIds: nextSports,
+          assignedCategoryIds: target.assignedCategoryIds,
+        });
+        onNotify('Updated official sport authorization in PostgreSQL.');
+      } catch (err: any) {
+        onNotify(err?.message || 'Failed to update sport authorization.');
+      }
+      return;
+    }
+
     updateOfficialAssignments(officialId, { assignedSportIds: nextSports });
     onNotify('Updated official sport authorization.');
   };
@@ -116,6 +165,16 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             onChange={(e) => setFederation(e.target.value)}
             className="bg-[#080808] border border-[#303030] px-3 py-2 text-white"
           />
+          {isLiveMode() && (
+            <input
+              type="text"
+              required
+              placeholder="Supabase Auth User UUID"
+              value={authUuid}
+              onChange={(e) => setAuthUuid(e.target.value)}
+              className="sm:col-span-2 lg:col-span-4 bg-[#080808] border border-[#303030] px-3 py-2 text-white font-mono"
+            />
+          )}
         </div>
 
         <div className="space-y-1.5">
@@ -191,7 +250,16 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
                 {!isSuperAdmin && (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (isLiveMode()) {
+                        try {
+                          await SupabaseDataService.toggleOfficialActiveLive(off.id);
+                          onNotify(`${off.name} active state updated in PostgreSQL.`);
+                        } catch (err: any) {
+                          onNotify(err?.message || 'Failed to toggle account status.');
+                        }
+                        return;
+                      }
                       toggleOfficialActive(off.id);
                       onNotify(`${off.name} ${isActive ? 'deactivated' : 'activated'}.`);
                     }}

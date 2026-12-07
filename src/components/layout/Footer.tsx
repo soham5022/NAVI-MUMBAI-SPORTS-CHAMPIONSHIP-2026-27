@@ -18,25 +18,27 @@ export const Footer: React.FC = () => {
 
   return (
     <footer className="relative bg-[#080808] border-t border-[#292929] text-[#A1A1AA] text-xs mt-20">
-      {/* Civic Sanction & Patrons Banner */}
-      <div className="border-b border-[#1F1F1F] bg-[#101010] py-4 px-4 sm:px-6 lg:px-8 xl:px-12">
-        <div className="max-w-[1800px] w-full mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#71717A]">
-              Civic Support & Sanction:
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-6 text-xs text-[#A1A1AA]">
-            {OFFICIAL_PARTNERS.map((p, idx) => (
-              <span key={idx} className="flex items-center gap-2 hover:text-white transition-colors">
-                <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
-                <span className="font-medium text-[#E2E2E2]">{p.name}</span>
-                <span className="text-[11px] text-[#71717A]">({p.type})</span>
+      {/* Civic Sanction & Patrons Banner (Only rendered when confirmed partners exist) */}
+      {OFFICIAL_PARTNERS.length > 0 && (
+        <div className="border-b border-[#1F1F1F] bg-[#101010] py-4 px-4 sm:px-6 lg:px-8 xl:px-12">
+          <div className="max-w-[1800px] w-full mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#71717A]">
+                Confirmed Partners:
               </span>
-            ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-6 text-xs text-[#A1A1AA]">
+              {OFFICIAL_PARTNERS.map((p, idx) => (
+                <span key={idx} className="flex items-center gap-2 hover:text-white transition-colors">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                  <span className="font-medium text-[#E2E2E2]">{p.name}</span>
+                  <span className="text-[11px] text-[#71717A]">({p.type})</span>
+                </span>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Main Footer Content */}
       <div className="max-w-[1800px] w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-12 py-12 md:py-16">
@@ -181,30 +183,43 @@ export const Footer: React.FC = () => {
                 <MapPin className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
                 <span className="text-[11px] leading-relaxed">{BRANDING.contact.desk}</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-primary flex-shrink-0" />
-                <a href={`tel:${BRANDING.contact.phone}`} className="hover:text-white font-mono text-[11px]">
-                  {BRANDING.contact.phone}
-                </a>
-              </div>
-              <div className="flex items-center gap-2">
-                <Mail className="w-4 h-4 text-primary flex-shrink-0" />
-                <a href={`mailto:${BRANDING.contact.email}`} className="hover:text-white truncate text-[11px]">
-                  {BRANDING.contact.email}
-                </a>
-              </div>
+              {BRANDING.contact.phone && (
+                <div className="flex items-center gap-2">
+                  <Phone className="w-4 h-4 text-primary flex-shrink-0" />
+                  <a href={`tel:${BRANDING.contact.phone}`} className="hover:text-white font-mono text-[11px]">
+                    {BRANDING.contact.phone}
+                  </a>
+                </div>
+              )}
+              {BRANDING.contact.email && (
+                <div className="flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-primary flex-shrink-0" />
+                  <a href={`mailto:${BRANDING.contact.email}`} className="hover:text-white truncate text-[11px]">
+                    {BRANDING.contact.email}
+                  </a>
+                </div>
+              )}
             </div>
 
             <div className="pt-2">
-              <a
-                href={CHAMPIONSHIP_CONFIG.registrationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#171717] hover:bg-[#202020] text-[#E2E2E2] hover:text-white border border-[#292929] text-xs font-semibold transition-colors"
-              >
-                <span>External Registration Site</span>
-                <ExternalLink className="w-3.5 h-3.5 text-primary" />
-              </a>
+              {CHAMPIONSHIP_CONFIG.registrationUrl ? (
+                <a
+                  href={CHAMPIONSHIP_CONFIG.registrationUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#171717] hover:bg-[#202020] text-[#E2E2E2] hover:text-white border border-[#292929] text-xs font-semibold transition-colors"
+                >
+                  <span>External Registration Site</span>
+                  <ExternalLink className="w-3.5 h-3.5 text-primary" />
+                </a>
+              ) : (
+                <Link
+                  to="/contact"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#171717] hover:bg-[#202020] text-[#E2E2E2] hover:text-white border border-[#292929] text-xs font-semibold transition-colors"
+                >
+                  <span>Registration Dates &amp; Desk TBA</span>
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -212,7 +227,7 @@ export const Footer: React.FC = () => {
         {/* Bottom Bar: Copyright & Legal */}
         <div className="border-t border-[#1F1F1F] mt-12 pt-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#71717A] font-sans">
           <div>
-            © 2026–27 {CHAMPIONSHIP_CONFIG.name}. Organized by {CHAMPIONSHIP_CONFIG.organizer.name}. Managed by{' '}
+            © 2026–27 {CHAMPIONSHIP_CONFIG.name}. Managed by{' '}
             <strong className="text-white font-medium">SPORTXTREME EVENTS</strong> — <span className="text-[#FF0000]">THE PLAN BEHIND THE PLAY</span>.
           </div>
 
@@ -251,7 +266,7 @@ export const Footer: React.FC = () => {
                 Public platform data is limited strictly to match fixtures, court assignments, verified point scores, medal tallies, and photographic media captured in accredited championship venues.
               </p>
               <p>
-                All demonstration match feeds, score events, and statistics rendered on this website represent interactive Phase 1 demonstration data created for event client review.
+                Demonstration match feeds, score events, and statistics displayed in DEMO mode represent simulated preview data prior to live tournament operations.
               </p>
             </div>
             <div className="pt-2 text-right">

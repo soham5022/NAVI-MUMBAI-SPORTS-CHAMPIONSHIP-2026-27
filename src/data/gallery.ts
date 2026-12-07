@@ -96,7 +96,7 @@ export const DEMO_GALLERY: GalleryImage[] = [
     title: 'Powerplay Boundary Over Long-On',
     sportId: 'leather-cricket',
     category: 'Leather Cricket',
-    imageUrl: 'https://images.unsplash.com/photo-1531415074868-036b1c57e329?q=80&w=1200&auto=format&fit=crop',
+    imageUrl: 'https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?q=80&w=1200&auto=format&fit=crop',
     photographer: 'MCA Media Box',
     caption: 'ASA Cricket XI clearing the boundary rope during the opening overs of the Men Open fixture.',
   },

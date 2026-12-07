@@ -173,16 +173,31 @@ BEGIN
             RAISE EXCEPTION 'VALIDATION_FAILED: Only active live matches can be set as primary featured match';
         END IF;
 
-        -- Clear all ranks atomically into temp order and insert target match as Priority 1
-        UPDATE matches
-        SET featured_rank = NULL
-        WHERE id = p_match_id;
+        -- Safely reorder via temp table so partial unique index uq_matches_active_featured_rank never collides
+        CREATE TEMP TABLE IF NOT EXISTS _tmp_feat_primary (
+            match_id UUID,
+            ord INT
+        ) ON COMMIT DROP;
+        TRUNCATE _tmp_feat_primary;
 
-        UPDATE matches
-        SET featured_rank = featured_rank + 1
+        INSERT INTO _tmp_feat_primary (match_id, ord)
+        SELECT id, ROW_NUMBER() OVER (ORDER BY featured_rank ASC, featured_at ASC) + 1
+        FROM matches
         WHERE championship_id = v_match.championship_id
           AND featured_rank IS NOT NULL
-          AND status = 'live';
+          AND status = 'live'
+          AND id <> p_match_id;
+
+        UPDATE matches
+        SET featured_rank = NULL
+        WHERE championship_id = v_match.championship_id
+          AND featured_rank IS NOT NULL;
+
+        UPDATE matches m
+        SET featured_rank = CASE WHEN t.ord <= v_max THEN t.ord ELSE NULL END,
+            is_featured = (t.ord <= v_max)
+        FROM _tmp_feat_primary t
+        WHERE m.id = t.match_id;
 
         UPDATE matches
         SET is_featured = true,
@@ -192,8 +207,6 @@ BEGIN
             version = version + 1,
             updated_at = timezone('utc'::text, now())
         WHERE id = p_match_id;
-
-        PERFORM public.recompact_featured_ranks(v_match.championship_id);
 
     ELSIF p_action IN ('move_up', 'move_down') THEN
         v_current_rank := v_match.featured_rank;

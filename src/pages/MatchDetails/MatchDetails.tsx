@@ -8,6 +8,8 @@ import { DEMO_OFFICIALS } from '../../data/officials';
 import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { CHAMPIONSHIP_CONFIG } from '../../config/championship';
 import { LiveBadge } from '../../components/scoreboard/LiveBadge';
+import { AuthService } from '../../services/auth.service';
+import { isDemoMode } from '../../config/app-mode';
 import { SportScoreDisplay } from '../../components/scoreboard/SportScoreDisplay';
 import { UniversalScoreboard } from '../../features/scoring/components/scoreboard/UniversalScoreboard';
 import { MatchCard } from '../../components/scoreboard/MatchCard';
@@ -70,6 +72,9 @@ export const MatchDetails: React.FC = () => {
 
   const p1Winner = isCompleted && match.winnerId === match.participant1.id;
   const p2Winner = isCompleted && match.winnerId === match.participant2.id;
+  const currentOfficial = AuthService.getCurrentOfficial();
+  const canOpenScoringConsole = AuthService.isAuthorizedForMatch(currentOfficial, match);
+  const demoMode = isDemoMode();
 
   const handleShare = async () => {
     const url = window.location.href;
@@ -109,7 +114,7 @@ export const MatchDetails: React.FC = () => {
           <span className="text-primary font-mono font-bold">{match.matchNumber}</span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Share Button */}
           <button
             onClick={handleShare}
@@ -139,14 +144,16 @@ export const MatchDetails: React.FC = () => {
             <span>Venue Presentation Mode</span>
           </button>
 
-          {/* Simulate / Control Link */}
-          <Link
-            to={`/officials/scoring?matchId=${match.id}`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#141414] text-primary border border-primary/40 hover:bg-primary hover:text-white text-xs font-condensed font-black uppercase tracking-wider transition-all"
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>Official Scoring Console</span>
-          </Link>
+          {/* Authorized Official Only Scoring Link */}
+          {canOpenScoringConsole && (
+            <Link
+              to={`/officials/scoring?matchId=${match.id}`}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#141414] text-primary border border-primary/40 hover:bg-primary hover:text-white text-xs font-condensed font-black uppercase tracking-wider transition-all"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Official Scoring Console</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -166,6 +173,11 @@ export const MatchDetails: React.FC = () => {
             <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded bg-[#080808] border border-[#292929] text-[10px] font-condensed font-bold uppercase tracking-widest text-[#E2E2E2]">
               Managed by SPORTXTREME EVENTS
             </span>
+            {demoMode && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-primary/15 border border-primary/40 text-[10px] font-mono font-bold uppercase tracking-wider text-primary">
+                DEMO SCORE DATA
+              </span>
+            )}
           </div>
 
           <div>
@@ -427,7 +439,7 @@ export const MatchDetails: React.FC = () => {
       {isFullscreen && (
         <div className="fixed inset-0 z-[100] bg-black text-white flex flex-col justify-between p-6 md:p-12 animate-fadeIn overflow-y-auto">
           {/* Top Broadcast Branding Strip */}
-          <div className="flex items-center justify-between pb-6 border-b border-[#222222]">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-[#222222]">
             <div className="flex items-center gap-4">
               <img
                 src={CHAMPIONSHIP_CONFIG.management.logo}
@@ -439,7 +451,7 @@ export const MatchDetails: React.FC = () => {
                   {CHAMPIONSHIP_CONFIG.name}
                 </span>
                 <span className="text-[11px] font-mono text-red-500 font-bold uppercase tracking-wider">
-                  Organized by {CHAMPIONSHIP_CONFIG.organizer.name} • Managed by SPORTXTREME EVENTS
+                  Managed by {CHAMPIONSHIP_CONFIG.management.name} • {CHAMPIONSHIP_CONFIG.tagline}
                 </span>
               </div>
             </div>

@@ -1,13 +1,14 @@
 // ============================================================================
 // SPORTXTREME EVENTS — Master Admin Featured Match Priority Service
 // Strictly enforces Super Admin authorization & Supabase RPC sync in Live Mode
+// Never silently falls back to Demo Mode if Supabase is unavailable.
 // ============================================================================
 
 import { isLiveMode } from '../config/app-mode';
-import { getSupabaseClient } from '../lib/supabase';
+import { requireSupabaseClient } from '../lib/supabase';
 import { useChampionshipStore } from '../store/useChampionshipStore';
 import { AuthService } from './auth.service';
-import { CHAMPIONSHIP_CONFIG } from '../config/championship';
+import { SupabaseDataService } from './supabaseData.service';
 
 export class FeaturedService {
   private static assertMasterAdmin() {
@@ -24,14 +25,14 @@ export class FeaturedService {
     const admin = this.assertMasterAdmin();
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { error } = await supabase.rpc('rpc_set_featured_match', {
-          p_match_id: matchId,
-          p_action: 'feature',
-        });
-        if (error) throw error;
-      }
+      const supabase = requireSupabaseClient();
+      const { error } = await supabase.rpc('rpc_set_featured_match', {
+        p_match_id: matchId,
+        p_action: 'feature',
+      });
+      if (error) throw error;
+      await SupabaseDataService.bootstrapLiveChampionship();
+      return { ok: true, message: 'Match added to Featured Showcase in PostgreSQL.' };
     }
 
     return useChampionshipStore.getState().featureMatch(matchId, admin.name);
@@ -41,14 +42,14 @@ export class FeaturedService {
     const admin = this.assertMasterAdmin();
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { error } = await supabase.rpc('rpc_set_featured_match', {
-          p_match_id: matchId,
-          p_action: 'remove',
-        });
-        if (error) throw error;
-      }
+      const supabase = requireSupabaseClient();
+      const { error } = await supabase.rpc('rpc_set_featured_match', {
+        p_match_id: matchId,
+        p_action: 'remove',
+      });
+      if (error) throw error;
+      await SupabaseDataService.bootstrapLiveChampionship();
+      return;
     }
 
     useChampionshipStore.getState().removeFeaturedMatch(matchId, admin.name);
@@ -60,14 +61,14 @@ export class FeaturedService {
     const admin = this.assertMasterAdmin();
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { error } = await supabase.rpc('rpc_set_featured_match', {
-          p_match_id: matchId,
-          p_action: 'set_primary',
-        });
-        if (error) throw error;
-      }
+      const supabase = requireSupabaseClient();
+      const { error } = await supabase.rpc('rpc_set_featured_match', {
+        p_match_id: matchId,
+        p_action: 'set_primary',
+      });
+      if (error) throw error;
+      await SupabaseDataService.bootstrapLiveChampionship();
+      return { ok: true, message: 'Primary Featured Match priority updated in PostgreSQL.' };
     }
 
     return useChampionshipStore.getState().setPrimaryFeaturedMatch(matchId, admin.name);
@@ -80,14 +81,14 @@ export class FeaturedService {
     const admin = this.assertMasterAdmin();
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { error } = await supabase.rpc('rpc_set_featured_match', {
-          p_match_id: matchId,
-          p_action: direction === 'up' ? 'move_up' : 'move_down',
-        });
-        if (error) throw error;
-      }
+      const supabase = requireSupabaseClient();
+      const { error } = await supabase.rpc('rpc_set_featured_match', {
+        p_match_id: matchId,
+        p_action: direction === 'up' ? 'move_up' : 'move_down',
+      });
+      if (error) throw error;
+      await SupabaseDataService.bootstrapLiveChampionship();
+      return;
     }
 
     useChampionshipStore.getState().moveFeaturedMatch(matchId, direction, admin.name);
@@ -97,16 +98,15 @@ export class FeaturedService {
     const admin = this.assertMasterAdmin();
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const championshipId =
-          import.meta.env.VITE_CHAMPIONSHIP_ID || CHAMPIONSHIP_CONFIG.id;
-        const { error } = await supabase.rpc('rpc_set_featured_limit', {
-          p_championship_id: championshipId,
-          p_max_featured: limit,
-        });
-        if (error) throw error;
-      }
+      const supabase = requireSupabaseClient();
+      const championshipId = SupabaseDataService.getChampionshipId();
+      const { error } = await supabase.rpc('rpc_set_featured_limit', {
+        p_championship_id: championshipId,
+        p_max_featured: limit,
+      });
+      if (error) throw error;
+      await SupabaseDataService.bootstrapLiveChampionship();
+      return;
     }
 
     useChampionshipStore.getState().setMaxFeaturedMatches(limit, admin.name);

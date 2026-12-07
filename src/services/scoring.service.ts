@@ -1,12 +1,14 @@
 // ============================================================================
 // SPORTXTREME EVENTS — Server-Guarded Scoring & Match Operations Service
+// Never silently falls back to Demo Mode when Live Mode fails.
 // ============================================================================
 
-import { getSupabaseClient } from '../lib/supabase';
+import { requireSupabaseClient } from '../lib/supabase';
 import { isLiveMode } from '../config/app-mode';
 import { ScoringEngine } from '../features/scoring/engine/scoring-engine';
 import { useChampionshipStore } from '../store/useChampionshipStore';
 import { AuthService } from './auth.service';
+import { SupabaseDataService } from './supabaseData.service';
 import { MatchResultType } from '../types';
 
 export interface ScoreExecutionResult {
@@ -20,9 +22,6 @@ export interface ScoreExecutionResult {
 const FINALIZED_STATUSES = new Set(['completed', 'walkover', 'withdrawal', 'cancelled']);
 
 export class ScoringService {
-  /**
-   * Generates a unique idempotency key for every scoring transaction
-   */
   public static generateIdempotencyKey(): string {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
       return crypto.randomUUID();
@@ -30,9 +29,6 @@ export class ScoringService {
     return `idem_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
   }
 
-  /**
-   * Validates active official session + strict sport & match permission
-   */
   private static assertMatchAuthorization(matchId: string) {
     const official = AuthService.getCurrentOfficial();
     const store = useChampionshipStore.getState();
@@ -50,9 +46,6 @@ export class ScoringService {
     return { official: official!, store, match };
   }
 
-  /**
-   * Starts a match
-   */
   public static async startMatch(matchId: string): Promise<ScoreExecutionResult> {
     const idempotencyKey = this.generateIdempotencyKey();
     const { official, store, match } = this.assertMatchAuthorization(matchId);
@@ -62,15 +55,14 @@ export class ScoringService {
     }
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { data, error } = await supabase.rpc('rpc_start_match', {
-          p_match_id: matchId,
-          p_idempotency_key: idempotencyKey,
-        });
-        if (error) throw error;
-        return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
-      }
+      const supabase = requireSupabaseClient();
+      const { data, error } = await supabase.rpc('rpc_start_match', {
+        p_match_id: matchId,
+        p_idempotency_key: idempotencyKey,
+      });
+      if (error) throw error;
+      await SupabaseDataService.refreshMatchById(matchId);
+      return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
     }
 
     store.updateMatchStatus(matchId, 'live');
@@ -85,9 +77,6 @@ export class ScoringService {
     return { success: true, scoreState: match.scoreState };
   }
 
-  /**
-   * Pauses a live match
-   */
   public static async pauseMatch(
     matchId: string,
     reason: string = 'Official Timeout'
@@ -100,25 +89,21 @@ export class ScoringService {
     }
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { error } = await supabase.rpc('rpc_pause_match', {
-          p_match_id: matchId,
-          p_reason: reason,
-          p_idempotency_key: idempotencyKey,
-        });
-        if (error) throw error;
-        return { success: true, scoreState: {} };
-      }
+      const supabase = requireSupabaseClient();
+      const { error } = await supabase.rpc('rpc_pause_match', {
+        p_match_id: matchId,
+        p_reason: reason,
+        p_idempotency_key: idempotencyKey,
+      });
+      if (error) throw error;
+      await SupabaseDataService.refreshMatchById(matchId);
+      return { success: true, scoreState: match.scoreState };
     }
 
     store.updateMatchStatus(matchId, 'paused');
     return { success: true, scoreState: {} };
   }
 
-  /**
-   * Resumes a paused match
-   */
   public static async resumeMatch(matchId: string): Promise<ScoreExecutionResult> {
     const idempotencyKey = this.generateIdempotencyKey();
     const { store, match } = this.assertMatchAuthorization(matchId);
@@ -128,24 +113,20 @@ export class ScoringService {
     }
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { error } = await supabase.rpc('rpc_resume_match', {
-          p_match_id: matchId,
-          p_idempotency_key: idempotencyKey,
-        });
-        if (error) throw error;
-        return { success: true, scoreState: {} };
-      }
+      const supabase = requireSupabaseClient();
+      const { error } = await supabase.rpc('rpc_resume_match', {
+        p_match_id: matchId,
+        p_idempotency_key: idempotencyKey,
+      });
+      if (error) throw error;
+      await SupabaseDataService.refreshMatchById(matchId);
+      return { success: true, scoreState: match.scoreState };
     }
 
     store.updateMatchStatus(matchId, 'live');
     return { success: true, scoreState: {} };
   }
 
-  /**
-   * Submits a validated scoring action with replay idempotency & post-finalization lock
-   */
   public static async applyScoringAction(
     matchId: string,
     actionType: string,
@@ -196,21 +177,46 @@ export class ScoringService {
     }
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { data, error } = await supabase.rpc('rpc_apply_scoring_action', {
+      const supabase = requireSupabaseClient();
+      const versionCheck = match.scoreVersion || expectedVersion;
+
+      const { data, error } = await supabase.rpc('rpc_apply_scoring_action', {
+        p_match_id: matchId,
+        p_action_type: actionType,
+        p_new_score_state: nextState,
+        p_expected_version: versionCheck,
+        p_participant_id: participantId || null,
+        p_idempotency_key: idempotencyKey,
+        p_period: (nextState as any)?.currentPeriod || null,
+      });
+      if (error) throw error;
+      store.markActionKeyProcessed(idempotencyKey);
+
+      if (nextState.isComplete && nextState.winnerParticipantId) {
+        const completeKey = `${idempotencyKey}_complete`;
+        const { error: compErr } = await supabase.rpc('rpc_complete_match', {
           p_match_id: matchId,
-          p_action_type: actionType,
-          p_new_score_state: nextState,
-          p_expected_version: expectedVersion,
-          p_participant_id: participantId || null,
-          p_idempotency_key: idempotencyKey,
-          p_period: (nextState as any)?.currentPeriod || null,
+          p_winner_id: nextState.winnerParticipantId,
+          p_result_type: (nextState.resultStatus as any) || 'normal',
+          p_final_score: nextState.lastActionSummary || 'Match Completed',
+          p_rankings: [],
+          p_idempotency_key: completeKey,
         });
-        if (error) throw error;
-        store.markActionKeyProcessed(idempotencyKey);
-        return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
+        if (compErr) throw compErr;
+        await SupabaseDataService.bootstrapLiveChampionship();
+      } else if (nextState.isComplete && nextState.resultStatus === 'draw' && !nextState.winnerParticipantId) {
+        const { error: tbErr } = await supabase.rpc('rpc_record_draw_tiebreak', {
+          p_match_id: matchId,
+          p_summary: nextState.lastActionSummary || 'Draw recorded — Organizer tie-break required',
+          p_idempotency_key: `${idempotencyKey}_draw`,
+        });
+        if (tbErr) throw tbErr;
+        await SupabaseDataService.refreshMatchById(matchId);
+      } else {
+        await SupabaseDataService.refreshMatchById(matchId);
       }
+
+      return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
     }
 
     store.markActionKeyProcessed(idempotencyKey);
@@ -242,9 +248,6 @@ export class ScoringService {
     };
   }
 
-  /**
-   * Undoes the last scoring action (blocked after match finalization)
-   */
   public static async undoLastAction(
     matchId: string,
     reason: string = 'Score reversed by official'
@@ -257,16 +260,15 @@ export class ScoringService {
     }
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { data, error } = await supabase.rpc('rpc_undo_last_action', {
-          p_match_id: matchId,
-          p_reason: reason,
-          p_idempotency_key: idempotencyKey,
-        });
-        if (error) throw error;
-        return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
-      }
+      const supabase = requireSupabaseClient();
+      const { data, error } = await supabase.rpc('rpc_undo_last_action', {
+        p_match_id: matchId,
+        p_reason: reason,
+        p_idempotency_key: idempotencyKey,
+      });
+      if (error) throw error;
+      await SupabaseDataService.refreshMatchById(matchId);
+      return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
     }
 
     if (match.scoreHistory.length === 0) {
@@ -278,10 +280,6 @@ export class ScoringService {
     return { success: true, scoreState: updatedMatch?.scoreState || {} };
   }
 
-  /**
-   * Submits an audited score correction with mandatory reason
-   * Post-finalization edits require Master Admin privileges
-   */
   public static async correctScore(
     matchId: string,
     newScoreState: any,
@@ -301,17 +299,16 @@ export class ScoringService {
     }
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { data, error } = await supabase.rpc('rpc_correct_score', {
-          p_match_id: matchId,
-          p_new_score_state: newScoreState,
-          p_reason: reason,
-          p_idempotency_key: idempotencyKey,
-        });
-        if (error) throw error;
-        return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
-      }
+      const supabase = requireSupabaseClient();
+      const { data, error } = await supabase.rpc('rpc_correct_score', {
+        p_match_id: matchId,
+        p_new_score_state: newScoreState,
+        p_reason: reason,
+        p_idempotency_key: idempotencyKey,
+      });
+      if (error) throw error;
+      await SupabaseDataService.refreshMatchById(matchId);
+      return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
     }
 
     store.updateScore(matchId, newScoreState, `Correction: ${reason}`, `${official.name} (Audited)`);
@@ -326,9 +323,6 @@ export class ScoringService {
     return { success: true, scoreState: newScoreState };
   }
 
-  /**
-   * Confirms & locks final match result, and advances knockout progression
-   */
   public static async completeMatch(
     matchId: string,
     winnerId: string,
@@ -343,21 +337,18 @@ export class ScoringService {
     }
 
     if (isLiveMode()) {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        const { error } = await supabase.rpc('rpc_complete_match', {
-          p_match_id: matchId,
-          p_winner_id: winnerId,
-          p_result_type: resultType,
-          p_final_score: resultSummary,
-          p_rankings: [],
-          p_idempotency_key: idempotencyKey,
-        });
-        if (error) throw error;
-
-        await supabase.rpc('rpc_advance_knockout', { p_match_id: matchId });
-        return { success: true, scoreState: {} };
-      }
+      const supabase = requireSupabaseClient();
+      const { error } = await supabase.rpc('rpc_complete_match', {
+        p_match_id: matchId,
+        p_winner_id: winnerId,
+        p_result_type: resultType,
+        p_final_score: resultSummary,
+        p_rankings: [],
+        p_idempotency_key: idempotencyKey,
+      });
+      if (error) throw error;
+      await SupabaseDataService.bootstrapLiveChampionship();
+      return { success: true, scoreState: match.scoreState };
     }
 
     store.completeMatch(matchId, winnerId, resultSummary, resultType);

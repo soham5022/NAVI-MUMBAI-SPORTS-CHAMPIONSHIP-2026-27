@@ -76,7 +76,7 @@ export const RacquetScoreboard: React.FC<RacquetScoreboardProps> = ({
 
       {/* Row P1 */}
       <div className="grid grid-cols-12 items-center text-sm py-1.5 border-b border-[#1F1F1F]">
-        <div className="col-span-6 flex items-center gap-2.5">
+        <div className="col-span-6 min-w-0 flex items-center gap-2.5">
           <div className="w-6 h-6 rounded bg-[#171717] border border-[#292929] flex-shrink-0 shadow-sm flex items-center justify-center text-[10px] font-condensed font-black text-[#E2E2E2]">
             {p1Name.slice(0, 2).toUpperCase()}
           </div>
@@ -99,7 +99,7 @@ export const RacquetScoreboard: React.FC<RacquetScoreboardProps> = ({
 
       {/* Row P2 */}
       <div className="grid grid-cols-12 items-center text-sm py-1.5">
-        <div className="col-span-6 flex items-center gap-2.5">
+        <div className="col-span-6 min-w-0 flex items-center gap-2.5">
           <div className="w-6 h-6 rounded bg-[#171717] border border-[#292929] flex-shrink-0 shadow-sm flex items-center justify-center text-[10px] font-condensed font-black text-[#E2E2E2]">
             {p2Name.slice(0, 2).toUpperCase()}
           </div>

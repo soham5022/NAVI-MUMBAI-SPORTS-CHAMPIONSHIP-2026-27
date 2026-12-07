@@ -136,21 +136,23 @@ export const About: React.FC = () => {
         </div>
       </div>
 
-      {/* Partners List */}
-      <div className="bg-[#141414] border border-[#292929] p-6 space-y-4 text-center">
-        <h3 className="text-xs font-condensed font-black uppercase tracking-widest text-[#A1A1AA]">
-          Civic & Institutional Support
-        </h3>
-        <div className="flex flex-wrap items-center justify-center gap-4 text-xs">
-          {OFFICIAL_PARTNERS.map((p, i) => (
-            <span key={i} className="flex items-center gap-2 bg-[#0A0A0A] px-3.5 py-1.5 border border-[#292929]">
-              <span className="w-1.5 h-1.5 bg-primary" />
-              <strong className="text-white font-condensed uppercase tracking-wider">{p.name}</strong>
-              <span className="text-[#71717A] font-sans">({p.type})</span>
-            </span>
-          ))}
+      {/* Confirmed Partners List */}
+      {OFFICIAL_PARTNERS.length > 0 && (
+        <div className="bg-[#141414] border border-[#292929] p-6 space-y-4 text-center">
+          <h3 className="text-xs font-condensed font-black uppercase tracking-widest text-[#A1A1AA]">
+            Confirmed Partners &amp; Support
+          </h3>
+          <div className="flex flex-wrap items-center justify-center gap-4 text-xs">
+            {OFFICIAL_PARTNERS.map((p, i) => (
+              <span key={i} className="flex items-center gap-2 bg-[#0A0A0A] px-3.5 py-1.5 border border-[#292929]">
+                <span className="w-1.5 h-1.5 bg-primary" />
+                <strong className="text-white font-condensed uppercase tracking-wider">{p.name}</strong>
+                <span className="text-[#71717A] font-sans">({p.type})</span>
+              </span>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

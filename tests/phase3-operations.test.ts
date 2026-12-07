@@ -2,7 +2,10 @@
 // SPORTXTREME EVENTS — Phase 3 Operations, RBAC, Sync & Admin Integration Tests
 // ============================================================================
 
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.hoisted(() => {
+  vi.stubEnv('VITE_APP_MODE', 'demo');
+});
 import { AuthService, DEMO_OFFICIALS } from '../src/services/auth.service';
 import { FeaturedService } from '../src/services/featured.service';
 import { ScoringService } from '../src/services/scoring.service';

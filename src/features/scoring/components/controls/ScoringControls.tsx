@@ -363,7 +363,7 @@ export const ScoringControls: React.FC<ScoringControlsProps> = ({
                   <span className="text-xl font-black text-primary font-mono">
                     {scoreState?.currentPeriod === 'Penalties' ? '+1 PENALTY' : '+1 GOAL'}
                   </span>
-                  <span className="text-xs text-[#E2E2E2] truncate">{p1Name}</span>
+                  <span className="text-xs text-[#E2E2E2] truncate max-w-full">{p1Name}</span>
                 </button>
                 <button
                   onClick={() => onAction('SUBTRACT_GOAL', p1Id)}
@@ -383,7 +383,7 @@ export const ScoringControls: React.FC<ScoringControlsProps> = ({
                   <span className="text-xl font-black text-primary font-mono">
                     {scoreState?.currentPeriod === 'Penalties' ? '+1 PENALTY' : '+1 GOAL'}
                   </span>
-                  <span className="text-xs text-[#E2E2E2] truncate">{p2Name}</span>
+                  <span className="text-xs text-[#E2E2E2] truncate max-w-full">{p2Name}</span>
                 </button>
                 <button
                   onClick={() => onAction('SUBTRACT_GOAL', p2Id)}
@@ -399,7 +399,7 @@ export const ScoringControls: React.FC<ScoringControlsProps> = ({
               <button
                 onClick={() => onAction('TICK_CLOCK', undefined, { deltaSeconds: 60 })}
                 disabled={disabled || !isLive}
-                className="py-2 bg-[#171717] hover:bg-[#222] border border-[#292929] text-white disabled:opacity-40"
+                className="min-h-[44px] py-2 bg-[#171717] hover:bg-[#222] border border-[#292929] text-white disabled:opacity-40"
               >
                 +1 Min Clock
               </button>
@@ -408,7 +408,7 @@ export const ScoringControls: React.FC<ScoringControlsProps> = ({
                   key={period}
                   onClick={() => onAction('SET_PERIOD', undefined, { period })}
                   disabled={disabled || !isLive}
-                  className="py-2 bg-[#1C1C1C] hover:bg-[#262626] border border-[#292929] text-[#E2E2E2] disabled:opacity-40"
+                  className="min-h-[44px] py-2 bg-[#1C1C1C] hover:bg-[#262626] border border-[#292929] text-[#E2E2E2] disabled:opacity-40"
                 >
                   {period}
                 </button>

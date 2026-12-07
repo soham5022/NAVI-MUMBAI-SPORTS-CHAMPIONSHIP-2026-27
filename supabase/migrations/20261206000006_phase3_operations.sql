@@ -8,7 +8,7 @@ ALTER TYPE sport_family_type ADD VALUE IF NOT EXISTS 'tennis';
 ALTER TYPE sport_family_type ADD VALUE IF NOT EXISTS 'pickleball';
 ALTER TYPE sport_family_type ADD VALUE IF NOT EXISTS 'cue_sports';
 ALTER TYPE sport_family_type ADD VALUE IF NOT EXISTS 'fitness_crossfit';
-ALTER TYPE match_status_type ADD VALUE IF NOT EXISTS 'withdrawal';
+ALTER TYPE match_lifecycle_status ADD VALUE IF NOT EXISTS 'withdrawal';
 
 -- 2. Extend Existing Core Tables for Phase 3 Operations
 ALTER TABLE sports
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS umpire_category_assignments (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     official_user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     sport_id TEXT NOT NULL REFERENCES sports(id) ON DELETE CASCADE,
-    event_id TEXT NOT NULL REFERENCES sport_events(id) ON DELETE CASCADE,
+    event_id UUID NOT NULL REFERENCES sport_events(id) ON DELETE CASCADE,
     assigned_by UUID REFERENCES profiles(id),
     is_active BOOLEAN NOT NULL DEFAULT true,
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS knockout_brackets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     championship_id UUID NOT NULL REFERENCES championship(id) ON DELETE CASCADE,
     sport_id TEXT NOT NULL REFERENCES sports(id) ON DELETE CASCADE,
-    event_id TEXT NOT NULL REFERENCES sport_events(id) ON DELETE CASCADE,
+    event_id UUID NOT NULL REFERENCES sport_events(id) ON DELETE CASCADE,
     bracket_mode TEXT NOT NULL DEFAULT 'seeded' CHECK (bracket_mode IN ('seeded', 'random', 'manual')),
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft', 'active', 'completed')),
     rounds_count INT NOT NULL DEFAULT 1,
@@ -483,6 +483,10 @@ BEGIN
 END;
 $$;
 
+-- Ensure composite uniqueness on (match_id, official_user_id) for safe reassignment upserts
+CREATE UNIQUE INDEX IF NOT EXISTS uq_match_assignments_match_official
+    ON match_assignments(match_id, official_user_id);
+
 -- Master Admin: Assign or Reassign Umpire (Enforcing Active Account & Sport Permission)
 CREATE OR REPLACE FUNCTION public.rpc_assign_umpire(
     p_match_id UUID,
@@ -604,7 +608,7 @@ BEGIN
         SET scheduled_start = p_scheduled_start,
             venue_id = COALESCE(NULLIF(trim(p_venue_id), ''), venue_id),
             court_number = COALESCE(NULLIF(trim(p_court_number), ''), court_number),
-            status = CASE WHEN status IN ('postponed', 'cancelled') THEN 'scheduled'::match_status_type ELSE status END,
+            status = CASE WHEN status IN ('postponed', 'cancelled') THEN 'scheduled'::match_lifecycle_status ELSE status END,
             version = version + 1,
             updated_at = timezone('utc'::text, now())
         WHERE id = p_match_id;

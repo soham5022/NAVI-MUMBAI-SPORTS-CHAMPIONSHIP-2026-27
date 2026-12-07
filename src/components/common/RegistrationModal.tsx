@@ -27,7 +27,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                 Championship Registration Desk
               </h3>
               <p className="text-xs text-text-secondary font-mono">
-                Official External Registration Portal
+                {CHAMPIONSHIP_CONFIG.registrationUrl ? 'Official External Registration Portal' : 'Registration Desk — Pre-Launch Status'}
               </p>
             </div>
           </div>
@@ -51,8 +51,8 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               <span className="text-secondary font-mono">{CHAMPIONSHIP_CONFIG.dates.displayString}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-white">Sanctioning Body:</span>
-              <span className="text-secondary">{CHAMPIONSHIP_CONFIG.organizer.name}</span>
+              <span className="font-bold text-white">Managed By:</span>
+              <span className="text-secondary">SPORTXTREME EVENTS</span>
             </div>
           </div>
 
@@ -80,9 +80,15 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             <ShieldAlert className="w-4 h-4 text-primary flex-shrink-0 mt-0.5" />
             <div>
               <span className="font-bold text-white block mb-0.5">External Registration URL:</span>
-              <code className="text-[11px] text-primary font-mono break-all">
-                {CHAMPIONSHIP_CONFIG.registrationUrl}
-              </code>
+              {CHAMPIONSHIP_CONFIG.registrationUrl ? (
+                <code className="text-[11px] text-primary font-mono break-all">
+                  {CHAMPIONSHIP_CONFIG.registrationUrl}
+                </code>
+              ) : (
+                <span className="text-[11px] text-[#A1A1AA]">
+                  To Be Announced — Official registration link will be published once confirmed by organizers.
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -93,18 +99,28 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             onClick={onClose}
             className="text-xs font-condensed font-bold uppercase tracking-wider text-text-secondary hover:text-white transition-colors"
           >
-            Cancel
+            Close
           </button>
 
-          <a
-            href={CHAMPIONSHIP_CONFIG.registrationUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 text-xs font-condensed font-black uppercase tracking-widest text-white bg-primary hover:bg-primary-hover px-5 py-2.5 rounded transition-colors shadow-red-subtle clip-angular"
-          >
-            <span>Proceed to Registration Portal</span>
-            <ExternalLink className="w-4 h-4" />
-          </a>
+          {CHAMPIONSHIP_CONFIG.registrationUrl ? (
+            <a
+              href={CHAMPIONSHIP_CONFIG.registrationUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 text-xs font-condensed font-black uppercase tracking-widest text-white bg-primary hover:bg-primary-hover px-5 py-2.5 rounded transition-colors shadow-red-subtle clip-angular"
+            >
+              <span>Proceed to Registration Portal</span>
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="inline-flex items-center gap-2 text-xs font-condensed font-black uppercase tracking-widest text-[#A1A1AA] bg-[#1D1D1D] border border-[#333333] px-5 py-2.5 rounded cursor-not-allowed"
+            >
+              <span>Registration Link TBA</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

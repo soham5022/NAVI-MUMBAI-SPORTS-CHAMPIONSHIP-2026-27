@@ -1,12 +1,16 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
-import { WifiOff, RefreshCw } from 'lucide-react';
+import { WifiOff, RefreshCw, AlertTriangle, Database } from 'lucide-react';
 import { AnnouncementBar } from './components/layout/AnnouncementBar';
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { ScrollToTop } from './components/common/ScrollToTop';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { RealtimeService } from './services/realtime.service';
+import { AuthService } from './services/auth.service';
+import { SupabaseDataService } from './services/supabaseData.service';
+import { useChampionshipStore } from './store/useChampionshipStore';
+import { getLiveModeConfigError, isDemoMode, isLiveMode } from './config/app-mode';
 import { useConnectionStatus } from './hooks/useConnectionStatus';
 
 // Lazy-loaded pages for optimal bundle splitting
@@ -54,16 +58,40 @@ const AppShell: React.FC = () => {
   const { pathname } = useLocation();
   const isLanding = pathname === '/';
   const { status: connStatus } = useConnectionStatus();
+  const liveStatus = useChampionshipStore((s) => s.liveStatus);
+  const liveError = useChampionshipStore((s) => s.liveError);
+
+  const liveModeActive = isLiveMode();
+  const demoModeActive = isDemoMode();
+  const liveConfigError = getLiveModeConfigError();
 
   useEffect(() => {
+    if (liveModeActive && !liveConfigError) {
+      void AuthService.initLiveAuthSync();
+      void SupabaseDataService.bootstrapLiveChampionship().catch(() => {
+        // Explicit liveError state is set inside store; never silently fall back to Demo Mode
+      });
+    }
     const cleanup = RealtimeService.init();
     return cleanup;
-  }, []);
+  }, [liveModeActive, liveConfigError]);
+
+  const effectiveLiveError = liveConfigError || (liveStatus === 'error' ? liveError : null);
 
   return (
     <div className="flex flex-col min-h-screen bg-[#080808] text-[#F5F5F5] selection:bg-[#FF0000] selection:text-white">
       {!isLanding && <AnnouncementBar />}
       <Navbar />
+      {!isLanding && demoModeActive && (
+        <div className="bg-[#1A0505] border-b border-[#FF0000]/40 text-[#F5F5F5] px-4 py-1.5 text-[11px] font-mono flex items-center justify-center gap-2 text-center">
+          <span className="px-1.5 py-0.5 bg-[#FF0000] text-white font-black uppercase tracking-wider text-[10px]">
+            DEMO DATA
+          </span>
+          <span className="text-[#E2E2E2]">
+            DEMO PREVIEW MODE — Match scores, fixtures, participants &amp; brackets shown here are sample records prior to live Supabase connection.
+          </span>
+        </div>
+      )}
       {!isLanding && (connStatus === 'offline' || connStatus === 'reconnecting' || connStatus === 'error') && (
         <div className="bg-amber-950/90 border-b border-amber-600/60 text-amber-200 px-4 py-2 text-xs font-mono flex items-center justify-center gap-2">
           {connStatus === 'reconnecting' ? (
@@ -76,12 +104,47 @@ const AppShell: React.FC = () => {
               ? 'Network offline — showing last confirmed tournament scores.'
               : connStatus === 'reconnecting'
               ? 'Reconnecting to live scoring stream & verifying latest scores...'
-              : 'Live connection interrupted — displaying last confirmed match data.'}
+              : 'Live connection interrupted — verify Supabase Realtime & database connectivity.'}
           </span>
         </div>
       )}
 
       <main className="flex-1">
+        {!isLanding && liveModeActive && effectiveLiveError ? (
+          <div className="min-h-[65vh] flex items-center justify-center p-6">
+            <div className="max-w-xl w-full bg-[#120909] border border-[#FF0000]/60 p-8 space-y-5">
+              <div className="flex items-center gap-3 text-[#FF0000]">
+                <AlertTriangle className="w-8 h-8 flex-shrink-0" />
+                <div>
+                  <div className="text-[11px] font-mono uppercase tracking-widest">
+                    LIVE SUPABASE MODE — NO SILENT DEMO FALLBACK
+                  </div>
+                  <h1 className="text-2xl font-condensed font-black uppercase text-white">
+                    Live Database Connection Error
+                  </h1>
+                </div>
+              </div>
+              <div className="p-3.5 bg-[#080808] border border-[#292929] font-mono text-xs text-red-200 break-words">
+                {effectiveLiveError}
+              </div>
+              <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                Application is configured for <strong>LIVE MODE</strong> (<code>VITE_APP_MODE=live</code>). Verify{' '}
+                <code>VITE_SUPABASE_URL</code>, <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>, database migrations{' '}
+                (<code>001</code>–<code>008</code>), and <code>supabase/seed_catalog.sql</code>.
+              </p>
+              <button
+                type="button"
+                onClick={() => void SupabaseDataService.bootstrapLiveChampionship().catch(() => {})}
+                className="inline-flex items-center gap-2 px-5 py-3 bg-[#FF0000] hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider"
+              >
+                <Database className="w-4 h-4" />
+                <span>Retry PostgreSQL Connection</span>
+              </button>
+            </div>
+          </div>
+        ) : !isLanding && liveModeActive && (liveStatus === 'idle' || liveStatus === 'loading') ? (
+          <PageLoader />
+        ) : (
         <Suspense fallback={<PageLoader />}>
           <Routes>
             <Route path="/" element={<Landing />} />
@@ -113,6 +176,7 @@ const AppShell: React.FC = () => {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+        )}
       </main>
 
       {!isLanding && <Footer />}

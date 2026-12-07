@@ -88,3 +88,35 @@ ON CONFLICT (official_user_id, sport_id) DO UPDATE SET is_active = true;
    - `VITE_SUPABASE_PUBLISHABLE_KEY` = your Supabase `anon` / publishable key (**never** expose `service_role` in any `VITE_*` variable)
    - `VITE_APP_MODE` = `live`
    - `VITE_CHAMPIONSHIP_ID` = `c1000000-0000-0000-0000-000000000001` (or your UUID)
+
+---
+
+## 6. Temporary Umpire Access & Safe Post-Test Revocation
+
+When provisioning a temporary umpire account for staging/UAT testing, follow these cleanup steps before production handover:
+
+1. **Deactivate Official Access & Revoke Scopes (SQL Editor / `super_admin`):**
+   ```sql
+   -- Replace <TEMP_UMPIRE_UUID> with the temporary Auth user's UUID
+   UPDATE public.profiles
+   SET is_active = false, updated_at = timezone('utc', now())
+   WHERE id = '<TEMP_UMPIRE_UUID>';
+
+   UPDATE public.umpire_sport_assignments
+   SET is_active = false
+   WHERE official_user_id = '<TEMP_UMPIRE_UUID>';
+
+   UPDATE public.umpire_category_assignments
+   SET is_active = false
+   WHERE official_user_id = '<TEMP_UMPIRE_UUID>';
+
+   UPDATE public.match_assignments
+   SET is_active = false
+   WHERE official_user_id = '<TEMP_UMPIRE_UUID>';
+   ```
+2. **Delete Temporary Auth User (Optional Full Removal):**
+   In **Supabase Dashboard → Authentication → Users**, locate the temporary umpire email and delete the user (cascades cleanly once any historical `match_assignments` / `audit_logs` retention requirements are satisfied; otherwise keep `is_active = false` to preserve audit log integrity).
+3. **Clean Up Fictional TEST Matches (`is_demo = true`):**
+   ```sql
+   DELETE FROM public.matches WHERE is_demo = true;
+   ```

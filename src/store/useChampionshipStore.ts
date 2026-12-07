@@ -28,7 +28,9 @@ import { DEMO_TEAMS } from '../data/teams';
 import { DEMO_ANNOUNCEMENTS } from '../data/announcements';
 import { DEMO_RULEBOOKS } from '../data/rulebooks';
 import { CHAMPIONSHIP_CONFIG } from '../config/championship';
+import { isLiveMode } from '../config/app-mode';
 import { AuthService, DEMO_OFFICIALS, OfficialUser } from '../services/auth.service';
+import { registerLiveStoreHook, LiveHydratedPayload } from '../services/supabaseData.service';
 import { OfficialRole } from '../types/database.types';
 import { ValidatedRegistration } from '../services/registration/registration.types';
 import { ScoringEngine } from '../features/scoring/engine/scoring-engine';
@@ -91,6 +93,10 @@ interface ChampionshipStoreState {
   championshipSettings: ChampionshipSettings;
   auditLogs: AuditLogEntry[];
   processedActionKeys: string[];
+  liveStatus: 'idle' | 'loading' | 'ready' | 'error';
+  liveError: string | null;
+  eventUuidByCode: Record<string, string>;
+  eventCodeByUuid: Record<string, string>;
   searchQuery: string;
   selectedSportId: string | null;
   selectedVenueId: string | null;
@@ -261,6 +267,10 @@ interface ChampionshipStoreState {
   applyRealtimeBracketSnapshot: (categoryId: string, bracket: KnockoutBracket) => void;
   hasProcessedActionKey: (idempotencyKey: string) => boolean;
   markActionKeyProcessed: (idempotencyKey: string) => void;
+  setLiveLoading: () => void;
+  setLiveError: (msg: string) => void;
+  setLiveHydratedState: (payload: LiveHydratedPayload) => void;
+  upsertLiveMatch: (match: Match) => void;
 }
 
 function prependAuditEntry(
@@ -364,7 +374,31 @@ function buildSeedState(): PersistedPhase2State {
   };
 }
 
+function buildEmptyLiveState(): PersistedPhase2State {
+  const categoryRuleConfigs: Record<string, CategoryRuleConfig> = {};
+  DEMO_EVENT_CATEGORIES.forEach((cat) => {
+    categoryRuleConfigs[cat.id] = getDefaultCategoryRuleConfig(cat.sportId, cat.id, cat.name, cat.type);
+  });
+  return {
+    matches: [],
+    brackets: {},
+    categoryRuleConfigs,
+    officials: [],
+    players: [],
+    teams: [],
+    announcements: [],
+    ruleBooks: [],
+    disabledSportIds: [],
+    disabledCategoryIds: [],
+    championshipSettings: buildDefaultSettings(),
+    auditLogs: [],
+  };
+}
+
 function loadInitialState(): PersistedPhase2State {
+  if (isLiveMode()) {
+    return buildEmptyLiveState();
+  }
   const fallback = buildSeedState();
   if (typeof window === 'undefined') return fallback;
   try {
@@ -395,6 +429,7 @@ function loadInitialState(): PersistedPhase2State {
 }
 
 function saveState(data: PersistedPhase2State) {
+  if (isLiveMode()) return;
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -558,6 +593,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
   }
 
   const broadcastAll = (partial: Partial<PersistedPhase2State>) => {
+    if (isLiveMode()) return;
     const current = get();
     const merged: PersistedPhase2State = {
       matches: partial.matches ?? current.matches,
@@ -581,6 +617,40 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
 
   AuthService.registerDirectoryProvider(() => get().officials);
 
+  registerLiveStoreHook({
+    setLiveLoading: () => set({ liveStatus: 'loading', liveError: null }),
+    setLiveError: (msg) => set({ liveStatus: 'error', liveError: msg }),
+    setLiveHydratedState: (payload) =>
+      set({
+        matches: normalizeFeaturedMatches(payload.matches, payload.championshipSettings.maxFeaturedMatches || 3),
+        brackets: payload.brackets,
+        categoryRuleConfigs: payload.categoryRuleConfigs,
+        officials: payload.officials,
+        players: payload.players,
+        teams: payload.teams,
+        announcements: payload.announcements,
+        ruleBooks: payload.ruleBooks,
+        disabledSportIds: payload.disabledSportIds,
+        disabledCategoryIds: payload.disabledCategoryIds,
+        championshipSettings: payload.championshipSettings,
+        auditLogs: payload.auditLogs,
+        eventUuidByCode: payload.eventUuidByCode,
+        eventCodeByUuid: payload.eventCodeByUuid,
+        liveStatus: 'ready',
+        liveError: null,
+      }),
+    upsertLiveMatch: (match) =>
+      set((state) => {
+        const exists = state.matches.some((m) => m.id === match.id);
+        const rawNext = exists
+          ? state.matches.map((m) => (m.id === match.id ? match : m))
+          : [match, ...state.matches];
+        return {
+          matches: normalizeFeaturedMatches(rawNext, state.championshipSettings.maxFeaturedMatches || 3),
+        };
+      }),
+  });
+
   const initialSeed = loadInitialState();
 
   return {
@@ -597,6 +667,10 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
     championshipSettings: initialSeed.championshipSettings,
     auditLogs: initialSeed.auditLogs,
     processedActionKeys: [],
+    liveStatus: isLiveMode() ? 'idle' : 'ready',
+    liveError: null,
+    eventUuidByCode: {},
+    eventCodeByUuid: {},
     searchQuery: '',
     selectedSportId: null,
     selectedVenueId: null,
@@ -2234,5 +2308,37 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
         processedActionKeys: [idempotencyKey, ...state.processedActionKeys].slice(0, 200),
       }));
     },
+
+    setLiveLoading: () => set({ liveStatus: 'loading', liveError: null }),
+    setLiveError: (msg) => set({ liveStatus: 'error', liveError: msg }),
+    setLiveHydratedState: (payload) =>
+      set({
+        matches: normalizeFeaturedMatches(payload.matches, payload.championshipSettings.maxFeaturedMatches || 3),
+        brackets: payload.brackets,
+        categoryRuleConfigs: payload.categoryRuleConfigs,
+        officials: payload.officials,
+        players: payload.players,
+        teams: payload.teams,
+        announcements: payload.announcements,
+        ruleBooks: payload.ruleBooks,
+        disabledSportIds: payload.disabledSportIds,
+        disabledCategoryIds: payload.disabledCategoryIds,
+        championshipSettings: payload.championshipSettings,
+        auditLogs: payload.auditLogs,
+        eventUuidByCode: payload.eventUuidByCode,
+        eventCodeByUuid: payload.eventCodeByUuid,
+        liveStatus: 'ready',
+        liveError: null,
+      }),
+    upsertLiveMatch: (match) =>
+      set((state) => {
+        const exists = state.matches.some((m) => m.id === match.id);
+        const rawNext = exists
+          ? state.matches.map((m) => (m.id === match.id ? match : m))
+          : [match, ...state.matches];
+        return {
+          matches: normalizeFeaturedMatches(rawNext, state.championshipSettings.maxFeaturedMatches || 3),
+        };
+      }),
   };
 });

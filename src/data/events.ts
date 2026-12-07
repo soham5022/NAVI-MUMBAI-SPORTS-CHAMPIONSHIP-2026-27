@@ -152,7 +152,7 @@ export const DEMO_EVENT_CATEGORIES: EventCategory[] = [
   { id: 'cat-snk-02', sportId: 'billiards-snooker', name: "Women's Open", type: 'individual', gender: 'Women', ageGroup: 'Open' },
 
   // --------------------------------------------------------------------------
-  // SPORT 12: LAWN TENNIS (6 Categories)
+  // SPORT 12: LAWN TENNIS (13 Categories)
   // --------------------------------------------------------------------------
   { id: 'cat-ten-01', sportId: 'lawn-tennis', name: "Boys Singles U15", type: 'individual', gender: 'Men', ageGroup: 'U15' },
   { id: 'cat-ten-02', sportId: 'lawn-tennis', name: "Girls Singles U15", type: 'individual', gender: 'Women', ageGroup: 'U15' },
@@ -160,6 +160,13 @@ export const DEMO_EVENT_CATEGORIES: EventCategory[] = [
   { id: 'cat-ten-04', sportId: 'lawn-tennis', name: "Girls Singles U19", type: 'individual', gender: 'Women', ageGroup: 'U19' },
   { id: 'cat-ten-05', sportId: 'lawn-tennis', name: "Men's Open Singles", type: 'individual', gender: 'Men', ageGroup: 'Open' },
   { id: 'cat-ten-06', sportId: 'lawn-tennis', name: "Women's Open Singles", type: 'individual', gender: 'Women', ageGroup: 'Open' },
+  { id: 'cat-ten-07', sportId: 'lawn-tennis', name: "Men's Singles 40+", type: 'individual', gender: 'Men', ageGroup: '40+' },
+  { id: 'cat-ten-08', sportId: 'lawn-tennis', name: "Men's Singles 55+", type: 'individual', gender: 'Men', ageGroup: '55+' },
+  { id: 'cat-ten-09', sportId: 'lawn-tennis', name: "Men's Open Doubles", type: 'doubles', gender: 'Men', ageGroup: 'Open' },
+  { id: 'cat-ten-10', sportId: 'lawn-tennis', name: "Men's Doubles 90+", type: 'doubles', gender: 'Men', ageGroup: '90+' },
+  { id: 'cat-ten-11', sportId: 'lawn-tennis', name: "Men's Doubles 100+", type: 'doubles', gender: 'Men', ageGroup: '100+' },
+  { id: 'cat-ten-12', sportId: 'lawn-tennis', name: "Men's Doubles 110+", type: 'doubles', gender: 'Men', ageGroup: '110+' },
+  { id: 'cat-ten-13', sportId: 'lawn-tennis', name: "Men's Doubles 120+", type: 'doubles', gender: 'Men', ageGroup: '120+' },
 
   // --------------------------------------------------------------------------
   // SPORT 13: PICKLEBALL (4 Categories)

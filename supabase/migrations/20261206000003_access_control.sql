@@ -1,6 +1,6 @@
 -- ============================================================================
 -- SPORTXTREME EVENTS — NAVI MUMBAI INTER CLUB SPORTS CHAMPIONSHIP 2026-27
--- Migration 003: Row Level Security (RLS) & Role-Based Access Control
+-- Migration 003: Row Level Security (RLS) & Role-Based Access Control (Idempotent)
 -- ============================================================================
 
 -- 1. Enable RLS on all tables
@@ -46,9 +46,9 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
     SELECT EXISTS (
-        SELECT 1 FROM profiles 
-        WHERE id = auth.uid() 
-          AND role = 'super_admin' 
+        SELECT 1 FROM profiles
+        WHERE id = auth.uid()
+          AND role = 'super_admin'
           AND is_active = true
     );
 $$;
@@ -61,189 +61,202 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
     SELECT EXISTS (
-        SELECT 1 FROM match_assignments 
-        WHERE match_id = p_match_id 
-          AND official_user_id = auth.uid() 
+        SELECT 1 FROM match_assignments
+        WHERE match_id = p_match_id
+          AND official_user_id = auth.uid()
           AND is_active = true
     ) OR public.is_super_admin();
 $$;
 
 -- 3. Public Read Policies (Spectators & Unauthenticated Users)
-
--- Public championship info
+DROP POLICY IF EXISTS "Public can view published championship" ON championship;
 CREATE POLICY "Public can view published championship"
 ON championship FOR SELECT
 USING (is_published = true);
 
--- Public clubs info
+DROP POLICY IF EXISTS "Public can view active clubs" ON clubs;
 CREATE POLICY "Public can view active clubs"
 ON clubs FOR SELECT
 USING (is_active = true);
 
--- Public sports info
+DROP POLICY IF EXISTS "Public can view active sports" ON sports;
 CREATE POLICY "Public can view active sports"
 ON sports FOR SELECT
 USING (is_active = true);
 
--- Public sport events
+DROP POLICY IF EXISTS "Public can view sport events" ON sport_events;
 CREATE POLICY "Public can view sport events"
 ON sport_events FOR SELECT
 USING (true);
 
--- Public venues
+DROP POLICY IF EXISTS "Public can view active venues" ON venues;
 CREATE POLICY "Public can view active venues"
 ON venues FOR SELECT
 USING (is_active = true);
 
--- Public player profiles (Display name and club only, zero PII)
+DROP POLICY IF EXISTS "Public can view visible players" ON players;
 CREATE POLICY "Public can view visible players"
 ON players FOR SELECT
 USING (is_public_visible = true AND is_active = true);
 
--- Player private info is RESTRICTED (Zero public access, Super Admin only)
+DROP POLICY IF EXISTS "Super admin can view private player info" ON player_private_info;
 CREATE POLICY "Super admin can view private player info"
 ON player_private_info FOR ALL
 USING (public.is_super_admin());
 
--- Player registrations
+DROP POLICY IF EXISTS "Public can view confirmed registrations" ON player_registrations;
 CREATE POLICY "Public can view confirmed registrations"
 ON player_registrations FOR SELECT
 USING (true);
 
--- Teams and team members
+DROP POLICY IF EXISTS "Public can view active teams" ON teams;
 CREATE POLICY "Public can view active teams"
 ON teams FOR SELECT
 USING (is_active = true);
 
+DROP POLICY IF EXISTS "Public can view team members" ON team_members;
 CREATE POLICY "Public can view team members"
 ON team_members FOR SELECT
 USING (true);
 
--- Matches (Published only)
+DROP POLICY IF EXISTS "Public can view published matches" ON matches;
 CREATE POLICY "Public can view published matches"
 ON matches FOR SELECT
 USING (is_published = true);
 
--- Match participants
+DROP POLICY IF EXISTS "Public can view match participants" ON match_participants;
 CREATE POLICY "Public can view match participants"
 ON match_participants FOR SELECT
 USING (true);
 
--- Authoritative match scores (Real-time live scores viewable by all)
+DROP POLICY IF EXISTS "Public can view match scores" ON match_scores;
 CREATE POLICY "Public can view match scores"
 ON match_scores FOR SELECT
 USING (true);
 
--- Public score event timeline (Append-only action history)
+DROP POLICY IF EXISTS "Public can view score events" ON score_events;
 CREATE POLICY "Public can view score events"
 ON score_events FOR SELECT
 USING (true);
 
--- Match results
+DROP POLICY IF EXISTS "Public can view match results" ON match_results;
 CREATE POLICY "Public can view match results"
 ON match_results FOR SELECT
 USING (true);
 
--- Standings & Medals
+DROP POLICY IF EXISTS "Public can view standings" ON standings;
 CREATE POLICY "Public can view standings"
 ON standings FOR SELECT
 USING (true);
 
+DROP POLICY IF EXISTS "Public can view medals" ON medals;
 CREATE POLICY "Public can view medals"
 ON medals FOR SELECT
 USING (true);
 
--- Announcements & Rule Books
+DROP POLICY IF EXISTS "Public can view published announcements" ON announcements;
 CREATE POLICY "Public can view published announcements"
 ON announcements FOR SELECT
 USING (is_published = true);
 
+DROP POLICY IF EXISTS "Public can view published rule books" ON rule_books;
 CREATE POLICY "Public can view published rule books"
 ON rule_books FOR SELECT
 USING (is_published = true);
 
 -- 4. Official & Referee Access Policies
-
--- Officials can view their own profile
+DROP POLICY IF EXISTS "Users can view their own profile" ON profiles;
 CREATE POLICY "Users can view their own profile"
 ON profiles FOR SELECT
 USING (id = auth.uid() OR public.is_super_admin());
 
--- Referees can view their assigned matches
+DROP POLICY IF EXISTS "Referees can view assigned matches" ON match_assignments;
 CREATE POLICY "Referees can view assigned matches"
 ON match_assignments FOR SELECT
 USING (official_user_id = auth.uid() OR public.is_super_admin());
 
--- Audit logs (Super admin only)
+DROP POLICY IF EXISTS "Super admin can view audit logs" ON audit_logs;
 CREATE POLICY "Super admin can view audit logs"
 ON audit_logs FOR SELECT
 USING (public.is_super_admin());
 
--- 5. Strict Write Control:
--- Direct INSERT/UPDATE/DELETE from client on matches, match_scores, 
--- score_events, and match_results is intentionally BLOCKED for public and referees.
--- All scoring mutations must flow through transactional SECURITY DEFINER RPC functions!
--- Super admin has administrative override.
+-- 5. Strict Write Control (Super Admin overrides; Umpires act strictly via SECURITY DEFINER RPCs)
+DROP POLICY IF EXISTS "Super admin has full control on championship" ON championship;
 CREATE POLICY "Super admin has full control on championship"
 ON championship FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on clubs" ON clubs;
 CREATE POLICY "Super admin has full control on clubs"
 ON clubs FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on sports" ON sports;
 CREATE POLICY "Super admin has full control on sports"
 ON sports FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on sport_events" ON sport_events;
 CREATE POLICY "Super admin has full control on sport_events"
 ON sport_events FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on venues" ON venues;
 CREATE POLICY "Super admin has full control on venues"
 ON venues FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on profiles" ON profiles;
 CREATE POLICY "Super admin has full control on profiles"
 ON profiles FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on players" ON players;
 CREATE POLICY "Super admin has full control on players"
 ON players FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on matches" ON matches;
 CREATE POLICY "Super admin has full control on matches"
 ON matches FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on match_assignments" ON match_assignments;
 CREATE POLICY "Super admin has full control on match_assignments"
 ON match_assignments FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on match_scores" ON match_scores;
 CREATE POLICY "Super admin has full control on match_scores"
 ON match_scores FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on score_events" ON score_events;
 CREATE POLICY "Super admin has full control on score_events"
 ON score_events FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on match_results" ON match_results;
 CREATE POLICY "Super admin has full control on match_results"
 ON match_results FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on standings" ON standings;
 CREATE POLICY "Super admin has full control on standings"
 ON standings FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on medals" ON medals;
 CREATE POLICY "Super admin has full control on medals"
 ON medals FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on announcements" ON announcements;
 CREATE POLICY "Super admin has full control on announcements"
 ON announcements FOR ALL
 USING (public.is_super_admin());
 
+DROP POLICY IF EXISTS "Super admin has full control on rule_books" ON rule_books;
 CREATE POLICY "Super admin has full control on rule_books"
 ON rule_books FOR ALL
 USING (public.is_super_admin());
