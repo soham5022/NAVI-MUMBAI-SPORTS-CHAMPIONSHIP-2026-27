@@ -153,6 +153,9 @@ export class AuthService {
   }
 
   private static getDirectory(): OfficialUser[] {
+    if (isLiveMode()) {
+      return this.directoryProvider ? this.directoryProvider() : [];
+    }
     return this.directoryProvider ? this.directoryProvider() : DEMO_OFFICIALS;
   }
 

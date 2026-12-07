@@ -66,7 +66,7 @@ export const AdminSportsPanel: React.FC<AdminSportsPanelProps> = ({ onNotify }) 
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-condensed font-black uppercase text-white">
-          14 Sports &amp; 113 Official Categories Governance
+          {DEMO_SPORTS.length} Sports &amp; {DEMO_EVENT_CATEGORIES.length} Official Categories Governance
         </h2>
         <p className="text-xs text-[#A1A1AA]">
           Enable or disable championship disciplines/categories and tune approved scoring rules independently per event category.

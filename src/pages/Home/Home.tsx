@@ -117,17 +117,14 @@ export const Home: React.FC = () => {
                 </Link>
               </div>
 
-              {/* Organizer and Management attribution */}
+              {/* Management attribution */}
               <div className="pt-4 border-t border-[#1F1F1F] flex flex-wrap items-center gap-y-2 gap-x-6 text-xs text-[#71717A] font-sans">
-                <div className="flex items-center gap-2">
-                  <span>Organized by:</span>
-                  <strong className="text-white font-medium">Airoli Sports Association (ASA)</strong>
-                </div>
-                <span className="hidden sm:inline text-[#292929]">|</span>
                 <div className="flex items-center gap-2">
                   <span>Managed by:</span>
                   <strong className="text-white font-medium">SPORTXTREME EVENTS</strong>
                 </div>
+                <span className="hidden sm:inline text-[#292929]">|</span>
+                <span className="text-[#A1A1AA]">THE PLAN BEHIND THE PLAY</span>
               </div>
             </div>
 

@@ -40,9 +40,9 @@ export const About: React.FC = () => {
           <div className="w-12 h-12 bg-primary/10 text-primary border border-primary/30 flex items-center justify-center">
             <Shield className="w-6 h-6" />
           </div>
-          <h3 className="text-xl font-condensed font-bold text-white uppercase tracking-wide">Sanctioned Governance</h3>
+          <h3 className="text-xl font-condensed font-bold text-white uppercase tracking-wide">Structured Competition Rules</h3>
           <p className="text-xs text-[#A1A1AA] leading-relaxed font-sans">
-            Organized under the auspices of the Airoli Sports Association (ASA), ensuring strict adherence to national federation codes and certified referee appointments.
+            Standardized digital officiating, verified match timelines, and certified referee assignments across all 14 championship disciplines.
           </p>
         </div>
 
@@ -67,7 +67,7 @@ export const About: React.FC = () => {
             </div>
             <div>
               <span className="text-xs font-condensed font-black uppercase tracking-wider text-primary block">
-                Sanctioning & Governance
+                Participating Host Club &amp; Venue
               </span>
               <h2 className="text-xl font-condensed font-bold text-white uppercase tracking-wide">
                 Airoli Sports Association (ASA)
