@@ -92,7 +92,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
     }
   });
 
-  it('verifies all 10 SQL migrations and catalog/test seeds are clean and free of fixed schema bugs', () => {
+  it('verifies all 12 SQL migrations and catalog/test seeds are clean and free of fixed schema bugs', () => {
     const mDir = path.resolve('supabase/migrations');
     const files = fs.readdirSync(mDir).sort();
     expect(files).toEqual([
@@ -106,6 +106,8 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
       '20261206000008_complete_live_integration.sql',
       '20261206000009_five_role_rbac.sql',
       '20261207000010_on_the_spot_match_ops.sql',
+      '20261208000011_fix_match_assignment_and_scheduling.sql',
+      '20261208000012_officials_management_system.sql',
     ]);
 
     const sql006 = fs.readFileSync(path.join(mDir, '20261206000006_phase3_operations.sql'), 'utf8');
@@ -122,6 +124,35 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
     expect(sql008).toContain('trg_immutable_audit_logs');
     expect(sql008).toContain('rpc_create_match');
     expect(sql008).toContain('rpc_upsert_knockout_bracket');
+
+    const sql011 = fs.readFileSync(
+      path.join(mDir, '20261208000011_fix_match_assignment_and_scheduling.sql'),
+      'utf8'
+    );
+    expect(sql011).toContain('p_official_user_id IS NULL');
+    expect(sql011).toContain('PERMISSION_DENIED');
+    expect(sql011).toContain('umpire_category_assignments');
+    expect(sql011).toContain('assignment_id');
+    expect(sql011).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE profiles');
+    expect(sql011).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE umpire_category_assignments');
+
+    const sql012 = fs.readFileSync(
+      path.join(mDir, '20261208000012_officials_management_system.sql'),
+      'utf8'
+    );
+    expect(sql012).toContain('head_umpire_team_assignments');
+    expect(sql012).toContain('can_manage_sport_fixtures');
+    expect(sql012).toContain('rpc_change_official_role');
+    expect(sql012).toContain('rpc_assign_umpire_to_head_umpire');
+    expect(sql012).toContain('DUPLICATE_ACCOUNT');
+    expect(sql012).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE public.head_umpire_team_assignments');
+
+    const edgeFnPath = path.resolve('supabase/functions/admin-provision-official/index.ts');
+    expect(fs.existsSync(edgeFnPath)).toBe(true);
+    const edgeFnText = fs.readFileSync(edgeFnPath, 'utf8');
+    expect(edgeFnText).toContain('SUPABASE_SERVICE_ROLE_KEY');
+    expect(edgeFnText).toContain('inviteUserByEmail');
+    expect(edgeFnText).not.toMatch(/defaultPassword|tempPassword/i);
 
     const catalogSql = fs.readFileSync(path.resolve('supabase/seed_catalog.sql'), 'utf8');
     expect(catalogSql).toContain("'fitness_crossfit'");
@@ -176,6 +207,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
       brackets: {},
       categoryRuleConfigs: store.categoryRuleConfigs,
       officials: [],
+      headUmpireTeamAssignments: [],
       players: [],
       teams: [],
       announcements: [],
@@ -246,7 +278,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
     expect(lines[1]).toContain('Airoli Sports Association');
   });
 
-  it('rejects non-UUID demo official IDs (e.g. off-1) in Live match creation & umpire assignment', async () => {
+  it('rejects non-UUID demo official IDs and missing umpire/schedule inputs in Live match creation & assignment', async () => {
     await expect(
       SupabaseDataService.createMatchLive({
         matchNumber: 'M-BDM-99',
@@ -255,7 +287,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
         round: 'Round of 16',
         venueId: 'venue-asa-airoli',
         courtNumber: 'Court 1',
-        scheduledTime: '2026-12-11T10:00',
+        scheduledTime: '2026-12-11T10:00:00+05:30',
         scoringType: 'racquet',
         participant1: { id: 'p1', name: 'Test 1', clubId: 'asa', isTeam: false },
         participant2: { id: 'p2', name: 'Test 2', clubId: 'nmsa', isTeam: false },
@@ -263,6 +295,40 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
         assignedOfficialId: 'off-1',
       })
     ).rejects.toThrow(/INVALID_OFFICIAL_ID/i);
+
+    await expect(
+      SupabaseDataService.createMatchLive({
+        matchNumber: 'M-BDM-99',
+        sportId: 'badminton',
+        categoryId: 'cat-badm-01',
+        round: 'Round of 16',
+        venueId: 'venue-asa-airoli',
+        courtNumber: 'Court 1',
+        scheduledTime: '2026-12-11T10:00:00+05:30',
+        scoringType: 'racquet',
+        participant1: { id: 'p1', name: 'Test 1', clubId: 'asa', isTeam: false },
+        participant2: { id: 'p2', name: 'Test 2', clubId: 'nmsa', isTeam: false },
+        initialScoreState: {},
+        assignedOfficialId: '',
+      })
+    ).rejects.toThrow(/INVALID_OFFICIAL_ID/i);
+
+    await expect(
+      SupabaseDataService.createMatchLive({
+        matchNumber: 'M-BDM-99',
+        sportId: 'badminton',
+        categoryId: 'cat-badm-01',
+        round: 'Round of 16',
+        venueId: 'venue-asa-airoli',
+        courtNumber: 'Court 1',
+        scoringType: 'racquet',
+        participant1: { id: 'p1', name: 'Test 1', clubId: 'asa', isTeam: false },
+        participant2: { id: 'p2', name: 'Test 2', clubId: 'nmsa', isTeam: false },
+        initialScoreState: {},
+        assignedOfficialId: '11111111-1111-1111-1111-111111111111',
+        startNow: false,
+      })
+    ).rejects.toThrow(/VALIDATION_FAILED/i);
 
     await expect(
       SupabaseDataService.assignUmpireLive('aaaaaaaa-0000-0000-0000-000000000101', 'off-1')
@@ -313,7 +379,38 @@ describe.skipIf(!hasIsolatedSupabaseEnv)(
         p_is_demo: true,
       });
       expect(createErr).toBeNull();
+      expect(created.assignment_id).toBeTruthy();
+      expect(created.official_user_id).toBe(umpireUuid);
       const matchId = created.match_id as string;
+
+      // Verify umpire can read their own active match_assignments row via RLS
+      const { data: ownAssignment, error: ownAssignErr } = await umpireClient
+        .from('match_assignments')
+        .select('id, match_id, official_user_id, is_active')
+        .eq('match_id', matchId)
+        .eq('is_active', true)
+        .single();
+      expect(ownAssignErr).toBeNull();
+      expect(ownAssignment?.official_user_id).toBe(umpireUuid);
+
+      // Verify match creation rejects missing umpire atomically
+      const { error: missingUmpireErr } = await adminClient.rpc('rpc_create_match', {
+        p_championship_id: 'c1000000-0000-0000-0000-000000000001',
+        p_match_code: `TST-FAIL-${Date.now().toString().slice(-6)}`,
+        p_sport_id: 'badminton',
+        p_event_id: 'e1000000-0000-0000-0000-000000000001',
+        p_venue_id: 'venue-asa-airoli',
+        p_court_number: 'Test Court 2',
+        p_round: 'Quarter-Final',
+        p_scheduled_start: new Date().toISOString(),
+        p_scoring_type: 'racquet',
+        p_p1: { id: 'f1000000-0000-0000-0000-000000000003', name: 'Fail Player 1', clubId: 'asa', isTeam: false },
+        p_p2: { id: 'f1000000-0000-0000-0000-000000000004', name: 'Fail Player 2', clubId: 'nmsa', isTeam: false },
+        p_initial_score_state: {},
+        p_official_user_id: null,
+        p_is_demo: true,
+      });
+      expect(missingUmpireErr).not.toBeNull();
 
       // 2. Public spectator cannot write directly (RLS blocked)
       const { error: rlsBlockErr } = await publicSpectatorClient

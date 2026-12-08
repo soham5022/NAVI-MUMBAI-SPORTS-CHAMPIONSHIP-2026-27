@@ -15,7 +15,9 @@ import {
   Award,
 } from 'lucide-react';
 import { AuthService, OfficialUser } from '../../services/auth.service';
+import { isLiveMode } from '../../config/app-mode';
 import { ScoringService } from '../../services/scoring.service';
+import { formatChampionshipDateTime } from '../../utils/championshipDateTime';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { useConnectionStatus } from '../../hooks/useConnectionStatus';
 import { ScoringEngine } from '../../features/scoring/engine/scoring-engine';
@@ -44,6 +46,7 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
   const activeMatch = useChampionshipStore((state) =>
     state.matches.find((m) => m.id === targetMatchId)
   );
+  const directoryOfficials = useChampionshipStore((state) => state.officials);
 
   const [isCorrectionModalOpen, setIsCorrectionModalOpen] = useState(false);
   const [isFinalizeModalOpen, setIsFinalizeModalOpen] = useState(false);
@@ -54,10 +57,18 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
 
   useEffect(() => {
     const unsub = AuthService.subscribeAuth((next) => setOfficial(next));
+    if (isLiveMode()) {
+      void AuthService.refreshLiveOfficialProfile();
+    }
     return unsub;
   }, []);
 
-  if (!official) {
+  const effectiveOfficial =
+    official && directoryOfficials.length > 0
+      ? directoryOfficials.find((o) => o.id === official.id) || official
+      : official;
+
+  if (!effectiveOfficial) {
     return <Navigate to="/officials" replace />;
   }
 
@@ -82,7 +93,7 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
     );
   }
 
-  const isAuthorized = AuthService.isAuthorizedForMatch(official, activeMatch);
+  const isAuthorized = AuthService.isAuthorizedForMatch(effectiveOfficial, activeMatch);
 
   if (!isAuthorized) {
     return (
@@ -98,7 +109,7 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
             </div>
           </div>
           <p className="text-sm text-[#A1A1AA]">
-            Account <strong className="text-white">{official.name}</strong> does not hold permission for{' '}
+            Account <strong className="text-white">{effectiveOfficial.name}</strong> does not hold permission for{' '}
             <strong className="text-white">{activeMatch.matchNumber}</strong> ({activeMatch.sportId}). Officials may only score matches in their explicitly assigned sports and fixtures.
           </p>
           <Link
@@ -308,7 +319,7 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
               <span className="capitalize text-white">{connStatus}</span>
               <span className="text-[#71717A]">({mode.toUpperCase()})</span>
             </div>
-            <span className="hidden sm:inline text-[#A1A1AA]">{official.name}</span>
+            <span className="hidden sm:inline text-[#A1A1AA]">{effectiveOfficial.name}</span>
           </div>
         </div>
       </div>
@@ -346,7 +357,7 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
         <div className="bg-[#0F0F0F] border border-[#292929] p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#A1A1AA]">
             <span>
-              {activeMatch.round} • {venueName} {activeMatch.courtCourtNumber ? `(${activeMatch.courtCourtNumber})` : ''}
+              {activeMatch.round} • {venueName} {activeMatch.courtCourtNumber ? `(${activeMatch.courtCourtNumber})` : ''} • {formatChampionshipDateTime(activeMatch.scheduledTime)}
             </span>
             <span
               className={`px-2.5 py-0.5 font-bold uppercase ${
@@ -389,7 +400,7 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
                 </p>
               </div>
             </div>
-            {official.role === 'super_admin' && (
+            {(effectiveOfficial.role === 'super_admin' || effectiveOfficial.role === 'admin') && (
               <button
                 type="button"
                 onClick={() => setIsCorrectionModalOpen(true)}

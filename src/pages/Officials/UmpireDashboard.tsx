@@ -14,14 +14,19 @@ import {
   Clock,
   Shield,
   MapPin,
+  RefreshCw,
 } from 'lucide-react';
 import { AuthService, OfficialUser } from '../../services/auth.service';
+import { SupabaseDataService } from '../../services/supabaseData.service';
+import { isLiveMode } from '../../config/app-mode';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { DEMO_SPORTS } from '../../data/sports';
 import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { DEMO_CLUBS } from '../../data/clubs';
 import { DEMO_VENUES } from '../../data/venues';
 import { BRANDING } from '../../config/branding';
+import { formatChampionshipDateTime } from '../../utils/championshipDateTime';
+import { classifyMatchBucket } from '../../utils/officialEligibility';
 
 type DashboardTab = 'upcoming' | 'live' | 'completed';
 
@@ -31,29 +36,65 @@ export const UmpireDashboard: React.FC = () => {
     AuthService.getCurrentOfficial()
   );
   const [activeTab, setActiveTab] = useState<DashboardTab>('live');
+  const [hasManuallySelectedTab, setHasManuallySelectedTab] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const allMatches = useChampionshipStore((state) => state.matches);
+  const directoryOfficials = useChampionshipStore((state) => state.officials);
 
   useEffect(() => {
     const unsub = AuthService.subscribeAuth((next) => setOfficial(next));
+    if (isLiveMode()) {
+      void AuthService.refreshLiveOfficialProfile();
+    }
     return unsub;
   }, []);
 
-  if (!official) {
+  const effectiveOfficial =
+    official && directoryOfficials.length > 0
+      ? directoryOfficials.find((o) => o.id === official.id) || official
+      : official;
+
+  const assignedMatches = effectiveOfficial
+    ? allMatches.filter((m) => AuthService.isAuthorizedForMatch(effectiveOfficial, m))
+    : [];
+
+  const upcomingMatches = assignedMatches.filter(
+    (m) => classifyMatchBucket(m.status) === 'upcoming'
+  );
+  const liveMatches = assignedMatches.filter(
+    (m) => classifyMatchBucket(m.status) === 'live'
+  );
+  const completedMatches = assignedMatches.filter(
+    (m) => classifyMatchBucket(m.status) === 'completed'
+  );
+
+  useEffect(() => {
+    if (!hasManuallySelectedTab && liveMatches.length === 0 && upcomingMatches.length > 0) {
+      setActiveTab('upcoming');
+    }
+  }, [hasManuallySelectedTab, liveMatches.length, upcomingMatches.length]);
+
+  if (!effectiveOfficial) {
     return <Navigate to="/officials" replace />;
   }
 
-  // Strict Dual Filter: Active official sees ONLY matches matching their assigned sport AND match
-  const assignedMatches = allMatches.filter((m) =>
-    AuthService.isAuthorizedForMatch(official, m)
-  );
+  const handleSelectTab = (tab: DashboardTab) => {
+    setHasManuallySelectedTab(true);
+    setActiveTab(tab);
+  };
 
-  const upcomingMatches = assignedMatches.filter((m) =>
-    ['upcoming', 'scheduled', 'ready', 'paused', 'delayed', 'postponed'].includes(m.status)
-  );
-  const liveMatches = assignedMatches.filter((m) => m.status === 'live');
-  const completedMatches = assignedMatches.filter((m) =>
-    ['completed', 'walkover', 'withdrawal', 'cancelled'].includes(m.status)
-  );
+  const handleManualRefresh = async () => {
+    if (!isLiveMode()) return;
+    setSyncing(true);
+    try {
+      await Promise.all([
+        SupabaseDataService.bootstrapLiveChampionship(),
+        AuthService.refreshLiveOfficialProfile(),
+      ]);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const displayedMatches =
     activeTab === 'live'
@@ -82,12 +123,23 @@ export const UmpireDashboard: React.FC = () => {
                 MY ASSIGNED MATCHES
               </h1>
               <p className="text-xs text-[#A1A1AA]">
-                Signed in as <strong className="text-white">{official.name}</strong> ({official.role.replace('_', ' ').toUpperCase()}) • Managed by <strong className="text-[#FF0000]">SPORTXTREME EVENTS</strong>
+                Signed in as <strong className="text-white">{effectiveOfficial.name}</strong> ({effectiveOfficial.role.replace('_', ' ').toUpperCase()}) • Managed by <strong className="text-[#FF0000]">SPORTXTREME EVENTS</strong>
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              {official.role === 'super_admin' && (
+              {isLiveMode() && (
+                <button
+                  type="button"
+                  onClick={() => void handleManualRefresh()}
+                  disabled={syncing}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] text-xs font-bold uppercase tracking-wider text-white disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-[#FF0000] ${syncing ? 'animate-spin' : ''}`} />
+                  {syncing ? 'Syncing...' : 'Refresh'}
+                </button>
+              )}
+              {(effectiveOfficial.role === 'super_admin' || effectiveOfficial.role === 'admin') && (
                 <Link
                   to="/admin"
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] text-xs font-bold uppercase tracking-wider text-white"
@@ -112,12 +164,12 @@ export const UmpireDashboard: React.FC = () => {
             <span className="text-[11px] font-mono uppercase tracking-wider text-[#71717A] mr-1">
               Authorized Sports:
             </span>
-            {official.role === 'super_admin' ? (
+            {effectiveOfficial.role === 'super_admin' || effectiveOfficial.role === 'admin' ? (
               <span className="px-2.5 py-0.5 bg-[#FF0000]/15 border border-[#FF0000]/40 text-[#FF0000] text-xs font-mono font-bold">
-                All 14 Sports (Master Admin)
+                All 14 Sports (Admin)
               </span>
-            ) : (official.assignedSportIds || []).length > 0 ? (
-              (official.assignedSportIds || []).map((sid) => {
+            ) : (effectiveOfficial.assignedSportIds || []).length > 0 ? (
+              (effectiveOfficial.assignedSportIds || []).map((sid) => {
                 const sName = DEMO_SPORTS.find((s) => s.id === sid)?.name || sid;
                 return (
                   <span
@@ -141,7 +193,7 @@ export const UmpireDashboard: React.FC = () => {
         <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-[#111111] p-1.5 border border-[#292929]">
           <button
             type="button"
-            onClick={() => setActiveTab('live')}
+            onClick={() => handleSelectTab('live')}
             className={`py-3 px-3 text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${
               activeTab === 'live'
                 ? 'bg-[#FF0000] text-white'
@@ -154,7 +206,7 @@ export const UmpireDashboard: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setActiveTab('upcoming')}
+            onClick={() => handleSelectTab('upcoming')}
             className={`py-3 px-3 text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${
               activeTab === 'upcoming'
                 ? 'bg-[#F5F5F5] text-[#080808]'
@@ -167,7 +219,7 @@ export const UmpireDashboard: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setActiveTab('completed')}
+            onClick={() => handleSelectTab('completed')}
             className={`py-3 px-3 text-xs sm:text-sm font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-colors ${
               activeTab === 'completed'
                 ? 'bg-[#F5F5F5] text-[#080808]'
@@ -203,12 +255,7 @@ export const UmpireDashboard: React.FC = () => {
                 match.participant2.clubId;
               const venueName =
                 DEMO_VENUES.find((v) => v.id === match.venueId)?.name || match.venueId;
-              const timeStr = new Date(match.scheduledTime).toLocaleString([], {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              });
+              const timeStr = formatChampionshipDateTime(match.scheduledTime);
 
               return (
                 <div
@@ -230,6 +277,8 @@ export const UmpireDashboard: React.FC = () => {
                         className={`px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
                           match.status === 'live'
                             ? 'bg-[#FF0000] text-white'
+                            : match.status === 'paused'
+                            ? 'bg-amber-950 text-amber-300 border border-amber-700'
                             : match.status === 'completed' || match.status === 'walkover'
                             ? 'bg-green-950 text-green-300 border border-green-800'
                             : match.status === 'cancelled'
@@ -237,7 +286,7 @@ export const UmpireDashboard: React.FC = () => {
                             : 'bg-[#1D1D1D] text-[#E2E2E2] border border-[#333333]'
                         }`}
                       >
-                        {match.status}
+                        {match.status === 'scheduled' ? 'upcoming' : match.status}
                       </span>
                     </div>
 

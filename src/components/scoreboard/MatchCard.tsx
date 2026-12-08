@@ -8,6 +8,7 @@ import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { LiveBadge } from './LiveBadge';
 import { SportScoreDisplay } from './SportScoreDisplay';
 import { MapPin, Clock, ArrowRight, Award } from 'lucide-react';
+import { formatChampionshipDate } from '../../utils/championshipDateTime';
 
 interface MatchCardProps {
   match: Match;
@@ -64,10 +65,7 @@ export const MatchCard: React.FC<MatchCardProps> = ({ match, className = '' }) =
           ) : (
             <span className="text-xs font-mono text-[#A1A1AA] flex items-center gap-1">
               <Clock className="w-3 h-3 text-[#71717A]" />
-              {new Date(match.scheduledTime).toLocaleDateString([], {
-                month: 'short',
-                day: 'numeric',
-              })}
+              {formatChampionshipDate(match.scheduledTime)}
             </span>
           )}
         </div>

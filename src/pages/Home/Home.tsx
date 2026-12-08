@@ -12,6 +12,7 @@ import { DEMO_ANNOUNCEMENTS } from '../../data/announcements';
 import { MatchCard } from '../../components/scoreboard/MatchCard';
 import { LiveBadge } from '../../components/scoreboard/LiveBadge';
 import { RegistrationModal } from '../../components/common/RegistrationModal';
+import { formatChampionshipDate } from '../../utils/championshipDateTime';
 import {
   Trophy,
   Radio,
@@ -512,10 +513,7 @@ export const Home: React.FC = () => {
                       <div className="flex items-center justify-between sm:justify-end gap-3 text-xs text-[#A1A1AA]">
                         <span className="font-mono text-[#E2E2E2] flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5 text-[#71717A]" />
-                          {new Date(match.scheduledTime).toLocaleDateString([], {
-                            month: 'short',
-                            day: 'numeric',
-                          })}
+                          {formatChampionshipDate(match.scheduledTime)}
                         </span>
                         <Link
                           to={`/matches/${match.id}`}

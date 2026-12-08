@@ -1,14 +1,23 @@
 // ============================================================================
-// SPORTXTREME EVENTS — Shared On-The-Spot Quick Match Creation Modal
+// SPORTXTREME EVENTS — Shared On-The-Spot & Scheduled Match Creation Modal
 // Used by Master Admin, SPORTXTREME Admin, and Head Umpire / Chief Referee
 // ============================================================================
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle, PlayCircle, PlusCircle, Clock } from 'lucide-react';
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle,
+  Clock,
+  PlayCircle,
+  PlusCircle,
+  ShieldCheck,
+} from 'lucide-react';
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { ScoringEngine } from '../../features/scoring/engine/scoring-engine';
 import { SupabaseDataService } from '../../services/supabaseData.service';
+import { AuthService, OfficialUser } from '../../services/auth.service';
 import { FeaturedService } from '../../services/featured.service';
 import { isLiveMode } from '../../config/app-mode';
 import { DEMO_SPORTS } from '../../data/sports';
@@ -16,12 +25,41 @@ import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { DEMO_VENUES } from '../../data/venues';
 import { DEMO_CLUBS } from '../../data/clubs';
 import { findDuplicateActiveFixture } from '../../utils/fixtureValidation';
+import {
+  combineIstDateAndTimeToUtcIso,
+  formatChampionshipDate,
+  formatChampionshipTime,
+  formatTime24To12h,
+  getCurrentIstDisplayDate,
+  getCurrentIstTimeInput,
+  isoDateToDdMmYyyy,
+  parseChampionshipDateToIsoDate,
+} from '../../utils/championshipDateTime';
+import { getEligibleOfficialsForMatch } from '../../utils/officialEligibility';
 
 interface QuickMatchModalProps {
   isOpen: boolean;
   onClose: () => void;
   onNotify: (msg: string, type?: 'success' | 'error') => void;
   canFeature?: boolean;
+  allowedSportIds?: string[];
+}
+
+interface CreatedMatchSummary {
+  matchId: string;
+  matchCode: string;
+  sportId: string;
+  sportName: string;
+  categoryId: string;
+  categoryName: string;
+  participantsLabel: string;
+  assignedOfficialId: string;
+  assignedUmpireName: string;
+  matchDateDisplay: string;
+  matchTimeDisplay: string;
+  statusLabel: string;
+  isLive: boolean;
+  assignmentId?: string;
 }
 
 const ROUND_OPTIONS = [
@@ -40,7 +78,15 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
   onClose,
   onNotify,
   canFeature = false,
+  allowedSportIds,
 }) => {
+  const allowedSports = useMemo(
+    () =>
+      allowedSportIds
+        ? DEMO_SPORTS.filter((s) => allowedSportIds.includes(s.id))
+        : DEMO_SPORTS,
+    [allowedSportIds]
+  );
   const navigate = useNavigate();
   const matches = useChampionshipStore((s) => s.matches);
   const players = useChampionshipStore((s) => s.players);
@@ -48,13 +94,17 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
   const officials = useChampionshipStore((s) => s.officials);
   const addMatch = useChampionshipStore((s) => s.addMatch);
 
+  const [currentUser, setCurrentUser] = useState<OfficialUser | null>(() =>
+    AuthService.getCurrentOfficial()
+  );
   const [sportId, setSportId] = useState(DEMO_SPORTS[0]?.id || 'badminton');
   const [categoryId, setCategoryId] = useState('');
   const [round, setRound] = useState('On-The-Spot Match');
   const [venueId, setVenueId] = useState(DEMO_VENUES[0]?.id || 'venue-asa-airoli');
   const [court, setCourt] = useState('Court 1');
   const [startNow, setStartNow] = useState(true);
-  const [scheduledDate, setScheduledDate] = useState('');
+  const [matchDateDisplay, setMatchDateDisplay] = useState('');
+  const [matchTime, setMatchTime] = useState('');
   const [p1SelectedId, setP1SelectedId] = useState('');
   const [p1Name, setP1Name] = useState('');
   const [p1Club, setP1Club] = useState('asa');
@@ -65,11 +115,43 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
   const [featured, setFeatured] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [createdResult, setCreatedResult] = useState<{
-    matchId: string;
-    matchCode: string;
-    isLive: boolean;
-  } | null>(null);
+  const [loadingOfficials, setLoadingOfficials] = useState(false);
+  const [createdResult, setCreatedResult] = useState<CreatedMatchSummary | null>(null);
+
+  useEffect(() => {
+    return AuthService.subscribeAuth((next) => setCurrentUser(next));
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (allowedSports.length > 0 && !allowedSports.some((s) => s.id === sportId)) {
+      const nextSport = allowedSports[0].id;
+      const firstCat = DEMO_EVENT_CATEGORIES.find((c) => c.sportId === nextSport);
+      setSportId(nextSport);
+      setCategoryId(firstCat?.id || '');
+      setOfficialId('');
+    }
+  }, [isOpen, allowedSports, sportId]);
+
+  useEffect(() => {
+    if (!isOpen || !isLiveMode()) return;
+    let active = true;
+    setLoadingOfficials(true);
+    const hasEventMap = Object.keys(useChampionshipStore.getState().eventUuidByCode).length > 0;
+    const loader = hasEventMap
+      ? SupabaseDataService.refreshOfficialsDirectory()
+      : SupabaseDataService.bootstrapLiveChampionship();
+
+    void Promise.resolve(loader)
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingOfficials(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   const availableCategories = useMemo(
     () => DEMO_EVENT_CATEGORIES.filter((c) => c.sportId === sportId),
@@ -82,17 +164,25 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
     [categoryId, availableCategories]
   );
 
-  const dropdownOfficials = useMemo(
-    () => officials.filter((o) => o.isActive !== false && o.role !== 'super_admin'),
-    [officials]
+  const eligibleOfficials = useMemo(
+    () => getEligibleOfficialsForMatch(officials, sportId, activeCategory?.id),
+    [officials, sportId, activeCategory?.id]
   );
 
-  const resolvedOfficialId = useMemo(() => {
-    if (officialId && dropdownOfficials.some((o) => o.id === officialId)) {
-      return officialId;
-    }
-    return dropdownOfficials[0]?.id || '';
-  }, [officialId, dropdownOfficials]);
+  const selectedOfficialId = useMemo(
+    () => (officialId && eligibleOfficials.some((o) => o.id === officialId) ? officialId : ''),
+    [officialId, eligibleOfficials]
+  );
+
+  const matchDateIsoForPicker = useMemo(
+    () => parseChampionshipDateToIsoDate(matchDateDisplay) || '',
+    [matchDateDisplay]
+  );
+
+  const matchTime12hPreview = useMemo(
+    () => (matchTime ? formatTime24To12h(matchTime) : ''),
+    [matchTime]
+  );
 
   // Registered roster options for the active sport/category (players + teams)
   const registeredEntries = useMemo(() => {
@@ -133,13 +223,21 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
 
   if (!isOpen) return null;
 
-  const resetAndClose = () => {
+  const resetFormFields = () => {
     setCreatedResult(null);
     setErrorMsg(null);
     setP1SelectedId('');
     setP1Name('');
     setP2SelectedId('');
     setP2Name('');
+    setOfficialId('');
+    setMatchDateDisplay('');
+    setMatchTime('');
+    setFeatured(false);
+  };
+
+  const resetAndClose = () => {
+    resetFormFields();
     onClose();
   };
 
@@ -147,8 +245,15 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
+    if (allowedSportIds && (!sportId || !allowedSportIds.includes(sportId))) {
+      setErrorMsg('Unauthorized: You can only create fixtures within your authorized Head Umpire sports.');
+      return;
+    }
+
     const cat = activeCategory;
     const sport = DEMO_SPORTS.find((s) => s.id === sportId);
+    const sportName = sport?.name || sportId;
+    const categoryName = cat?.name || cat?.id || sportName;
     const resolvedP1Name = p1Name.trim();
     const resolvedP2Name = p2Name.trim();
 
@@ -159,6 +264,39 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
     if (resolvedP1Name.toLowerCase() === resolvedP2Name.toLowerCase()) {
       setErrorMsg('Participant 1 and Participant 2 must be different.');
       return;
+    }
+
+    if (eligibleOfficials.length === 0) {
+      setErrorMsg(
+        `No active eligible umpire is assigned to ${sportName} (${categoryName}). Assign an umpire in Officials Management first.`
+      );
+      return;
+    }
+
+    const chosenOfficial = eligibleOfficials.find((o) => o.id === selectedOfficialId);
+    if (!chosenOfficial) {
+      setErrorMsg('Please select an active, eligible umpire before creating the match.');
+      return;
+    }
+
+    let scheduledUtcIso: string;
+    let displayDate: string;
+    let displayTime: string;
+
+    if (startNow) {
+      const now = new Date();
+      scheduledUtcIso = now.toISOString();
+      displayDate = formatChampionshipDate(now);
+      displayTime = formatChampionshipTime(now, true);
+    } else {
+      const combined = combineIstDateAndTimeToUtcIso(matchDateDisplay, matchTime);
+      if (!combined.ok) {
+        setErrorMsg(combined.error);
+        return;
+      }
+      scheduledUtcIso = combined.utcIso;
+      displayDate = combined.istDateDisplay;
+      displayTime = combined.istTimeDisplay;
     }
 
     const dup = findDuplicateActiveFixture(
@@ -181,12 +319,8 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
       sportId.includes('cricket') ||
       cat?.type === 'team' ||
       cat?.type === 'doubles';
-    const matchNumber = `M-${sport?.code || 'SPT'}-${Math.floor(10 + Math.random() * 90)}`;
+    const matchNumber = `M-${sport?.code || 'SPT'}-${Math.floor(100 + Math.random() * 900)}`;
     const initialScoreState = ScoringEngine.getInitialState(sportId, { p1Id, p2Id });
-    const resolvedScheduledIso =
-      !startNow && scheduledDate
-        ? new Date(scheduledDate).toISOString()
-        : new Date().toISOString();
 
     if (isLiveMode()) {
       setSubmitting(true);
@@ -198,7 +332,7 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
           round,
           venueId,
           courtNumber: court.trim() || 'Court 1',
-          scheduledTime: !startNow && scheduledDate ? scheduledDate : undefined,
+          scheduledTime: scheduledUtcIso,
           scoringType: sport?.scoringType || sportId,
           participant1: {
             id: p1Id,
@@ -213,23 +347,38 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
             isTeam: isTeamOrDoubles,
           },
           initialScoreState,
-          assignedOfficialId: resolvedOfficialId || undefined,
+          assignedOfficialId: chosenOfficial.id,
           startNow,
         });
 
-        if (canFeature && featured) {
+        if (canFeature && featured && startNow) {
           await FeaturedService.featureMatch(created.matchId);
         }
+
+        const effectiveDate = formatChampionshipDate(created.scheduledStart || scheduledUtcIso);
+        const effectiveTime = formatChampionshipTime(created.scheduledStart || scheduledUtcIso, true);
+        const statusLabel = created.status === 'live' ? 'Live' : 'Upcoming';
 
         setCreatedResult({
           matchId: created.matchId,
           matchCode: created.matchCode,
-          isLive: startNow,
+          sportId,
+          sportName,
+          categoryId: cat?.id || 'cat-badm-01',
+          categoryName,
+          participantsLabel: `${resolvedP1Name} vs ${resolvedP2Name}`,
+          assignedOfficialId: chosenOfficial.id,
+          assignedUmpireName: created.officialName || chosenOfficial.name,
+          matchDateDisplay: effectiveDate,
+          matchTimeDisplay: effectiveTime,
+          statusLabel,
+          isLive: created.status === 'live',
+          assignmentId: created.assignmentId,
         });
         onNotify(
-          startNow
-            ? `Created & started LIVE match ${created.matchCode} in PostgreSQL.`
-            : `Scheduled match ${created.matchCode} in PostgreSQL.`,
+          created.status === 'live'
+            ? `Created & started LIVE match ${created.matchCode} assigned to ${chosenOfficial.name} in PostgreSQL.`
+            : `Scheduled match ${created.matchCode} assigned to ${chosenOfficial.name} in PostgreSQL.`,
           'success'
         );
       } catch (err: any) {
@@ -252,11 +401,11 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
       round,
       venueId,
       courtCourtNumber: court.trim() || 'Court 1',
-      scheduledTime: resolvedScheduledIso,
+      scheduledTime: scheduledUtcIso,
       status: startNow ? 'live' : 'upcoming',
-      isFeatured: canFeature ? featured : false,
-      featuredRank: canFeature && featured ? 1 : null,
-      assignedOfficialId: resolvedOfficialId,
+      isFeatured: canFeature && startNow ? featured : false,
+      featuredRank: canFeature && startNow && featured ? 1 : null,
+      assignedOfficialId: chosenOfficial.id,
       participant1: {
         id: p1Id,
         name: resolvedP1Name,
@@ -280,12 +429,37 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
       lastUpdated: startNow ? 'Started just now' : 'Created just now',
     });
 
-    setCreatedResult({ matchId: newMatchId, matchCode: matchNumber, isLive: startNow });
+    setCreatedResult({
+      matchId: newMatchId,
+      matchCode: matchNumber,
+      sportId,
+      sportName,
+      categoryId: cat?.id || 'cat-gen',
+      categoryName,
+      participantsLabel: `${resolvedP1Name} vs ${resolvedP2Name}`,
+      assignedOfficialId: chosenOfficial.id,
+      assignedUmpireName: chosenOfficial.name,
+      matchDateDisplay: displayDate,
+      matchTimeDisplay: displayTime,
+      statusLabel: startNow ? 'Live' : 'Upcoming',
+      isLive: startNow,
+    });
     onNotify(
-      startNow ? `Started LIVE match ${matchNumber}.` : `Created scheduled match ${matchNumber}.`,
+      startNow
+        ? `Started LIVE match ${matchNumber} assigned to ${chosenOfficial.name}.`
+        : `Created scheduled match ${matchNumber} assigned to ${chosenOfficial.name}.`,
       'success'
     );
   };
+
+  const canOpenScoringDirectly = createdResult
+    ? AuthService.isAuthorizedForMatch(currentUser, {
+        id: createdResult.matchId,
+        sportId: createdResult.sportId,
+        categoryId: createdResult.categoryId,
+        assignedOfficialId: createdResult.assignedOfficialId,
+      })
+    : false;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
@@ -296,7 +470,7 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
               + QUICK CREATE MATCH
             </h3>
             <p className="text-xs text-[#A1A1AA]">
-              On-the-spot match creation — start live scoring immediately or optionally schedule for later.
+              Assign an active eligible umpire and start live immediately or schedule in Asia/Kolkata (IST).
             </p>
           </div>
           <button
@@ -310,28 +484,89 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
         </div>
 
         {createdResult ? (
-          <div className="py-6 text-center space-y-4">
-            <CheckCircle className="w-10 h-10 text-green-400 mx-auto" />
-            <div>
-              <h4 className="text-lg font-black uppercase text-white">
-                {createdResult.isLive ? 'Match Live & Ready for Scoring!' : 'Match Created!'}
+          <div className="py-4 space-y-5">
+            <div className="text-center space-y-2">
+              <CheckCircle className="w-10 h-10 text-green-400 mx-auto" />
+              <h4 className="text-xl font-condensed font-black uppercase tracking-wide text-white">
+                MATCH CREATED SUCCESSFULLY
               </h4>
-              <p className="text-xs font-mono text-[#A1A1AA] mt-1">
-                Match Code: <strong className="text-white">{createdResult.matchCode}</strong>
-              </p>
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-green-950/60 border border-green-700/60 text-green-300 text-[11px] font-mono">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>
+                  {createdResult.assignmentId
+                    ? 'Umpire assignment saved atomically in PostgreSQL'
+                    : 'Umpire assignment saved cleanly'}
+                </span>
+              </div>
             </div>
-            <div className="flex flex-wrap justify-center gap-3 pt-2">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#0A0A0A] border border-[#292929] p-4 text-xs">
+              <div>
+                <div className="text-[10px] font-mono uppercase text-[#71717A]">Match ID</div>
+                <div className="font-mono font-bold text-white mt-0.5">{createdResult.matchCode}</div>
+                <div className="text-[10px] font-mono text-[#71717A] truncate">{createdResult.matchId}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase text-[#71717A]">Match Status</div>
+                <div className="mt-0.5">
+                  <span
+                    className={`inline-block px-2 py-0.5 text-[11px] font-mono font-bold uppercase ${
+                      createdResult.isLive
+                        ? 'bg-[#FF0000] text-white'
+                        : 'bg-[#1D1D1D] text-[#E2E2E2] border border-[#333333]'
+                    }`}
+                  >
+                    {createdResult.statusLabel}
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase text-[#71717A]">Sport</div>
+                <div className="font-bold text-white mt-0.5">{createdResult.sportName}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase text-[#71717A]">Category</div>
+                <div className="font-bold text-white mt-0.5">{createdResult.categoryName}</div>
+              </div>
+              <div className="sm:col-span-2">
+                <div className="text-[10px] font-mono uppercase text-[#71717A]">Participants</div>
+                <div className="font-bold text-white mt-0.5">{createdResult.participantsLabel}</div>
+              </div>
+              <div className="sm:col-span-2">
+                <div className="text-[10px] font-mono uppercase text-[#71717A]">Assigned Umpire</div>
+                <div className="font-bold text-white mt-0.5">{createdResult.assignedUmpireName}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase text-[#71717A]">Match Date</div>
+                <div className="font-mono text-white mt-0.5">{createdResult.matchDateDisplay}</div>
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase text-[#71717A]">Match Time</div>
+                <div className="font-mono text-white mt-0.5">{createdResult.matchTimeDisplay}</div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-3 pt-1">
+              {canOpenScoringDirectly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = `/officials/matches/${createdResult.matchId}`;
+                    resetAndClose();
+                    navigate(target);
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] bg-[#FF0000] hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider"
+                >
+                  <PlayCircle className="w-4 h-4" />
+                  Open Live Scoring Console
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  const target = `/officials/matches/${createdResult.matchId}`;
-                  resetAndClose();
-                  navigate(target);
-                }}
-                className="inline-flex items-center gap-2 px-5 py-3 min-h-[44px] bg-[#FF0000] hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider"
+                onClick={resetFormFields}
+                className="px-5 py-3 min-h-[44px] bg-[#1A1A1A] hover:bg-[#242424] border border-[#333333] text-white text-xs font-bold uppercase"
               >
-                <PlayCircle className="w-4 h-4" />
-                Open Live Scoring Console
+                Create Another Match
               </button>
               <button
                 type="button"
@@ -355,7 +590,10 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
             <div className="grid grid-cols-2 gap-2 bg-[#0A0A0A] p-1.5 border border-[#262626]">
               <button
                 type="button"
-                onClick={() => setStartNow(true)}
+                onClick={() => {
+                  setStartNow(true);
+                  setErrorMsg(null);
+                }}
                 className={`flex items-center justify-center gap-2 py-2.5 px-3 min-h-[44px] font-black uppercase tracking-wider transition-colors ${
                   startNow
                     ? 'bg-[#FF0000] text-white'
@@ -363,11 +601,15 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
                 }`}
               >
                 <PlayCircle className="w-4 h-4" />
-                <span>Start Now (Live)</span>
+                <span>START NOW</span>
               </button>
               <button
                 type="button"
-                onClick={() => setStartNow(false)}
+                onClick={() => {
+                  setStartNow(false);
+                  setFeatured(false);
+                  setErrorMsg(null);
+                }}
                 className={`flex items-center justify-center gap-2 py-2.5 px-3 min-h-[44px] font-black uppercase tracking-wider transition-colors ${
                   !startNow
                     ? 'bg-[#262626] text-white border border-[#444]'
@@ -375,9 +617,18 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
                 }`}
               >
                 <Clock className="w-4 h-4" />
-                <span>Schedule Later</span>
+                <span>SCHEDULE LATER</span>
               </button>
             </div>
+
+            {startNow && (
+              <div className="px-3 py-2 bg-[#0B0B0B] border border-[#242424] text-[11px] font-mono text-[#A1A1AA] flex items-center justify-between gap-2">
+                <span>On-the-spot match-day timestamp (Asia/Kolkata):</span>
+                <strong className="text-white">
+                  {getCurrentIstDisplayDate()} • {formatTime24To12h(getCurrentIstTimeInput())} IST
+                </strong>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -386,18 +637,23 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
                   value={sportId}
                   onChange={(e) => {
                     const nextSport = e.target.value;
-                    setSportId(nextSport);
                     const firstCat = DEMO_EVENT_CATEGORIES.find((c) => c.sportId === nextSport);
+                    setSportId(nextSport);
                     setCategoryId(firstCat?.id || '');
+                    setOfficialId('');
                   }}
                   className="w-full bg-[#171717] border border-[#292929] px-3 py-2.5 text-white min-h-[44px]"
                   required
                 >
-                  {DEMO_SPORTS.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
+                  {allowedSports.length === 0 ? (
+                    <option value="">No authorized sports assigned</option>
+                  ) : (
+                    allowedSports.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -407,7 +663,10 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
                 </label>
                 <select
                   value={activeCategory?.id || ''}
-                  onChange={(e) => setCategoryId(e.target.value)}
+                  onChange={(e) => {
+                    setCategoryId(e.target.value);
+                    setOfficialId('');
+                  }}
                   className="w-full bg-[#171717] border border-[#292929] px-3 py-2.5 text-white min-h-[44px]"
                   required
                 >
@@ -564,22 +823,33 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
 
               <div>
                 <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                  Assign Umpire
+                  Assign Eligible Umpire <span className="text-[#FF0000]">*</span>
                 </label>
                 <select
-                  value={resolvedOfficialId}
+                  aria-label="Assign Eligible Umpire"
+                  value={selectedOfficialId}
                   onChange={(e) => setOfficialId(e.target.value)}
                   className="w-full bg-[#171717] border border-[#292929] px-3 py-2.5 text-white min-h-[44px]"
+                  required
                 >
-                  {dropdownOfficials.length === 0 && (
-                    <option value="">No Active Umpires Provisioned (Create Unassigned)</option>
-                  )}
-                  {dropdownOfficials.map((o) => (
+                  <option value="">
+                    {loadingOfficials
+                      ? 'Loading active eligible umpires...'
+                      : eligibleOfficials.length === 0
+                      ? 'No eligible active umpire for this sport/category'
+                      : '-- Select Active Eligible Umpire --'}
+                  </option>
+                  {eligibleOfficials.map((o) => (
                     <option key={o.id} value={o.id}>
-                      {o.name} ({o.role})
+                      {o.name} ({o.role.replace('_', ' ').toUpperCase()})
                     </option>
                   ))}
                 </select>
+                {!loadingOfficials && eligibleOfficials.length === 0 && (
+                  <p className="mt-1.5 text-[11px] font-mono text-amber-300 bg-amber-950/40 border border-amber-700/50 px-2.5 py-1.5">
+                    No active eligible umpire found for this sport/category. Provision or assign an umpire in Umpire Management first.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -600,20 +870,73 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
               </div>
 
               {!startNow && (
-                <div className="sm:col-span-2">
-                  <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                    Scheduled Date &amp; Time (Optional — defaults to now if blank)
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={scheduledDate}
-                    onChange={(e) => setScheduledDate(e.target.value)}
-                    className="w-full bg-[#171717] border border-[#292929] px-3 py-2.5 text-white min-h-[44px]"
-                  />
-                </div>
+                <>
+                  <div>
+                    <label
+                      htmlFor="quick-match-date"
+                      className="font-bold text-[#A1A1AA] uppercase block mb-1"
+                    >
+                      Match Date (DD/MM/YYYY) <span className="text-[#FF0000]">*</span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        id="quick-match-date"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="DD/MM/YYYY"
+                        value={matchDateDisplay}
+                        onChange={(e) => setMatchDateDisplay(e.target.value)}
+                        className="w-full bg-[#171717] border border-[#292929] pl-3 pr-11 py-2.5 text-white font-mono min-h-[44px]"
+                        required
+                      />
+                      <div
+                        className="absolute right-1 top-1 bottom-1 w-9 bg-[#222222] hover:bg-[#2E2E2E] border border-[#333333] flex items-center justify-center cursor-pointer"
+                        title="Open Calendar Date Picker"
+                      >
+                        <Calendar className="w-4 h-4 text-[#FF0000] pointer-events-none" />
+                        <input
+                          type="date"
+                          aria-label="Match Date Calendar Picker"
+                          value={matchDateIsoForPicker}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setMatchDateDisplay(isoDateToDdMmYyyy(e.target.value));
+                            }
+                          }}
+                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                    <span className="mt-1 block text-[10px] font-mono text-[#71717A]">
+                      Timezone: Asia/Kolkata (IST) • Format: DD/MM/YYYY
+                    </span>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="quick-match-time"
+                      className="font-bold text-[#A1A1AA] uppercase block mb-1"
+                    >
+                      Match Time (12-Hr AM/PM IST) <span className="text-[#FF0000]">*</span>
+                    </label>
+                    <input
+                      id="quick-match-time"
+                      type="time"
+                      value={matchTime}
+                      onChange={(e) => setMatchTime(e.target.value)}
+                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2.5 text-white font-mono min-h-[44px]"
+                      required
+                    />
+                    <span className="mt-1 block text-[10px] font-mono text-[#71717A]">
+                      {matchTime12hPreview
+                        ? `IST Display: ${matchTime12hPreview} IST`
+                        : 'Select time (Asia/Kolkata • 12-hour AM/PM)'}
+                    </span>
+                  </div>
+                </>
               )}
 
-              {canFeature && (
+              {canFeature && startNow && (
                 <div className="sm:col-span-2 flex items-center gap-2 pt-1">
                   <input
                     id="quick-featured"
@@ -639,15 +962,15 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={submitting}
-                className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] bg-[#FF0000] hover:bg-red-700 disabled:opacity-60 text-white font-black uppercase tracking-wider"
+                disabled={submitting || (!loadingOfficials && eligibleOfficials.length === 0)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] bg-[#FF0000] hover:bg-red-700 disabled:opacity-50 text-white font-black uppercase tracking-wider"
               >
                 <PlusCircle className="w-4 h-4" />
                 {submitting
                   ? 'Saving to PostgreSQL...'
                   : startNow
                   ? 'Create & Start Live Match'
-                  : 'Create & Assign Match'}
+                  : 'Create & Schedule Match'}
               </button>
             </div>
           </form>

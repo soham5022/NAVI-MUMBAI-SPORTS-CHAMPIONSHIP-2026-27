@@ -24,14 +24,18 @@ import { useChampionshipStore } from '../../store/useChampionshipStore';
 import {
   AuthService,
   OfficialUser,
+  canChiefRefereeManageSport,
   canManageFixtures,
   isChampionshipAdmin,
+  isChiefReferee,
 } from '../../services/auth.service';
+import { DEMO_SPORTS } from '../../data/sports';
 import { SupabaseDataService } from '../../services/supabaseData.service';
 import { isLiveMode } from '../../config/app-mode';
 import { BRANDING } from '../../config/branding';
 import { AdminMatchesPanel } from '../Admin/components/AdminMatchesPanel';
 import { QuickMatchModal } from '../../components/match/QuickMatchModal';
+import { classifyMatchBucket, ELIGIBLE_MATCH_OFFICIAL_ROLES } from '../../utils/officialEligibility';
 
 type ChiefTab = 'fixtures' | 'umpires' | 'live' | 'disputes';
 
@@ -39,6 +43,7 @@ export const ChiefRefereeDashboard: React.FC = () => {
   const navigate = useNavigate();
   const matches = useChampionshipStore((s) => s.matches);
   const officials = useChampionshipStore((s) => s.officials);
+  const headUmpireTeamAssignments = useChampionshipStore((s) => s.headUmpireTeamAssignments);
   const settings = useChampionshipStore((s) => s.championshipSettings);
 
   const [currentUser, setCurrentUser] = useState<OfficialUser | null>(() =>
@@ -55,8 +60,11 @@ export const ChiefRefereeDashboard: React.FC = () => {
 
   useEffect(() => {
     const unsub = AuthService.subscribeAuth((next) => setCurrentUser(next));
+    if (isLiveMode() && officials.length === 0) {
+      void SupabaseDataService.refreshOfficialsDirectory().catch(() => {});
+    }
     return unsub;
-  }, []);
+  }, [officials.length]);
 
   const notify = (msg: string, explicitType?: 'success' | 'error') => {
     const isErr =
@@ -100,17 +108,42 @@ export const ChiefRefereeDashboard: React.FC = () => {
     );
   }
 
-  const activeUmpires = officials.filter(
-    (o) =>
-      o.isActive !== false &&
-      o.role !== 'super_admin' &&
-      o.role !== 'admin'
-  );
+  const isScopedChief =
+    Boolean(currentUser) && !isChampionshipAdmin(currentUser) && isChiefReferee(currentUser);
+  const allowedSportIds = isScopedChief ? currentUser?.assignedSportIds || [] : undefined;
 
-  const liveMatches = matches.filter((m) => m.status === 'live');
-  const completedMatches = matches.filter((m) =>
-    ['completed', 'walkover', 'withdrawal'].includes(m.status)
-  );
+  const scopedMatches = isScopedChief
+    ? matches.filter((m) => canChiefRefereeManageSport(currentUser, m.sportId))
+    : matches;
+
+  const activeUmpires = officials.filter((o) => {
+    if (o.isActive === false || !ELIGIBLE_MATCH_OFFICIAL_ROLES.has(o.role)) return false;
+    if (!isScopedChief) return true;
+    return (o.assignedSportIds || []).some((sid) => (allowedSportIds || []).includes(sid));
+  });
+
+  const liveMatches = scopedMatches.filter((m) => classifyMatchBucket(m.status) === 'live');
+  const completedMatches = scopedMatches.filter((m) => classifyMatchBucket(m.status) === 'completed');
+
+  const getSupervisedSportsForUmpire = (umpire: OfficialUser): string[] => {
+    if (!currentUser) return [];
+    const fromLinks = headUmpireTeamAssignments
+      .filter(
+        (l) =>
+          l.isActive &&
+          l.headUmpireUserId === currentUser.id &&
+          l.umpireUserId === umpire.id &&
+          (!allowedSportIds || allowedSportIds.includes(l.sportId))
+      )
+      .map((l) => l.sportId);
+    const fromProfile = Object.entries(umpire.reportingHeadUmpireBySport || {})
+      .filter(
+        ([sid, headId]) =>
+          headId === currentUser.id && (!allowedSportIds || allowedSportIds.includes(sid))
+      )
+      .map(([sid]) => sid);
+    return Array.from(new Set([...fromLinks, ...fromProfile]));
+  };
 
   const handleManualSync = async () => {
     if (!isLiveMode()) return;
@@ -171,6 +204,30 @@ export const ChiefRefereeDashboard: React.FC = () => {
                 <h1 className="text-2xl sm:text-3xl font-condensed font-black uppercase tracking-tight text-white mt-0.5">
                   {settings.name}
                 </h1>
+                {isScopedChief && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                    <span className="text-[10px] font-mono uppercase text-zinc-400">
+                      Authorized Sports:
+                    </span>
+                    {(allowedSportIds || []).length === 0 ? (
+                      <span className="px-2 py-0.5 text-[10px] font-bold uppercase bg-amber-950/70 border border-amber-700 text-amber-300">
+                        None assigned — contact Admin
+                      </span>
+                    ) : (
+                      (allowedSportIds || []).map((sid) => {
+                        const sName = DEMO_SPORTS.find((s) => s.id === sid)?.name || sid;
+                        return (
+                          <span
+                            key={sid}
+                            className="px-2 py-0.5 text-[10px] font-bold uppercase bg-[#FF0000]/15 border border-[#FF0000]/50 text-white"
+                          >
+                            {sName}
+                          </span>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -268,7 +325,11 @@ export const ChiefRefereeDashboard: React.FC = () => {
         </div>
 
         {activeTab === 'fixtures' && (
-          <AdminMatchesPanel onOpenWizard={() => setWizardOpen(true)} onNotify={notify} />
+          <AdminMatchesPanel
+            onOpenWizard={() => setWizardOpen(true)}
+            onNotify={notify}
+            allowedSportIds={allowedSportIds}
+          />
         )}
 
         {activeTab === 'umpires' && (
@@ -284,24 +345,35 @@ export const ChiefRefereeDashboard: React.FC = () => {
                     <th className="py-2 pr-3">Official</th>
                     <th className="py-2 pr-3">Role</th>
                     <th className="py-2 pr-3">Sport Scope</th>
+                    <th className="py-2 pr-3">Reporting Team</th>
                     <th className="py-2 pr-3">Active Matches</th>
                     <th className="py-2">Availability</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1D1D1D]">
                   {activeUmpires.map((off) => {
-                    const activeAssigned = matches.filter(
+                    const activeAssigned = scopedMatches.filter(
                       (m) =>
                         m.assignedOfficialId === off.id &&
                         ['live', 'upcoming', 'scheduled', 'ready', 'paused'].includes(m.status)
                     );
                     const onCourtNow = activeAssigned.some((m) => m.status === 'live');
+                    const supervisedSports = getSupervisedSportsForUmpire(off);
                     return (
                       <tr key={off.id}>
                         <td className="py-2.5 pr-3 font-bold text-white">{off.name}</td>
                         <td className="py-2.5 pr-3 font-mono text-[#E2E2E2] uppercase">{off.role}</td>
                         <td className="py-2.5 pr-3 font-mono text-[#A1A1AA]">
                           {(off.assignedSportIds || []).join(', ') || 'Unscoped'}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono">
+                          {supervisedSports.length > 0 ? (
+                            <span className="px-2 py-0.5 text-[10px] font-bold uppercase bg-[#FF0000]/15 border border-[#FF0000]/50 text-white">
+                              Direct Report ({supervisedSports.join(', ')})
+                            </span>
+                          ) : (
+                            <span className="text-zinc-500">Sport Pool</span>
+                          )}
                         </td>
                         <td className="py-2.5 pr-3 font-mono text-white">{activeAssigned.length}</td>
                         <td className="py-2.5 font-mono">
@@ -365,7 +437,7 @@ export const ChiefRefereeDashboard: React.FC = () => {
                 required
               >
                 <option value="">Select match to review/flag...</option>
-                {matches.map((m) => (
+                {scopedMatches.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.matchNumber} — {m.participant1.name} vs {m.participant2.name} ({m.status})
                   </option>
@@ -419,6 +491,7 @@ export const ChiefRefereeDashboard: React.FC = () => {
         onClose={() => setWizardOpen(false)}
         onNotify={notify}
         canFeature={isChampionshipAdmin(currentUser)}
+        allowedSportIds={allowedSportIds}
       />
     </div>
   );

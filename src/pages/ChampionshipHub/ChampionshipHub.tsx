@@ -25,6 +25,7 @@ import { Match } from '../../types';
 import { MatchCard } from '../../components/scoreboard/MatchCard';
 import { LiveBadge } from '../../components/scoreboard/LiveBadge';
 import { SportScoreDisplay } from '../../components/scoreboard/SportScoreDisplay';
+import { formatChampionshipDateTime } from '../../utils/championshipDateTime';
 import {
   ArrowRight,
   Award,
@@ -767,12 +768,7 @@ export const ChampionshipHub: React.FC = () => {
                 <div className="pt-3 border-t border-[#242424] flex flex-wrap items-center justify-between gap-2 text-xs text-[#A1A1AA]">
                   <span className="inline-flex items-center gap-1.5 font-mono text-[#E2E2E2]">
                     <Clock className="w-3.5 h-3.5 text-[#FF0000]" />
-                    {new Date(match.scheduledTime).toLocaleString([], {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    {formatChampionshipDateTime(match.scheduledTime)}
                   </span>
                   <span className="inline-flex items-center gap-1 truncate max-w-[210px]">
                     <MapPin className="w-3.5 h-3.5 text-[#71717A] flex-shrink-0" />

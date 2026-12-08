@@ -13,6 +13,7 @@ import { isDemoMode } from '../../config/app-mode';
 import { SportScoreDisplay } from '../../components/scoreboard/SportScoreDisplay';
 import { UniversalScoreboard } from '../../features/scoring/components/scoreboard/UniversalScoreboard';
 import { MatchCard } from '../../components/scoreboard/MatchCard';
+import { formatChampionshipDateTime } from '../../utils/championshipDateTime';
 import {
   Trophy,
   MapPin,
@@ -32,7 +33,7 @@ import {
 
 export const MatchDetails: React.FC = () => {
   const { matchId } = useParams<{ matchId: string }>();
-  const { matches } = useChampionshipStore();
+  const { matches, officials } = useChampionshipStore();
   const [copied, setCopied] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -59,10 +60,19 @@ export const MatchDetails: React.FC = () => {
     );
   }
 
+  const demoMode = isDemoMode();
   const sport = DEMO_SPORTS.find((s) => s.id === match.sportId);
   const venue = DEMO_VENUES.find((v) => v.id === match.venueId);
   const category = DEMO_EVENT_CATEGORIES.find((c) => c.id === match.categoryId);
-  const official = DEMO_OFFICIALS.find((o) => o.id === match.assignedOfficialId) || DEMO_OFFICIALS[0];
+  const liveOfficial = officials.find((o) => o.id === match.assignedOfficialId);
+  const demoOfficial = demoMode
+    ? DEMO_OFFICIALS.find((o) => o.id === match.assignedOfficialId) || DEMO_OFFICIALS[0]
+    : undefined;
+  const officialDisplay = {
+    name: liveOfficial?.name || demoOfficial?.name || 'Assigned Match Official',
+    certifiedFederation:
+      liveOfficial?.federation || demoOfficial?.certifiedFederation || 'SPORTXTREME Certified Panel',
+  };
 
   const club1 = DEMO_CLUBS.find((c) => c.id === match.participant1.clubId);
   const club2 = DEMO_CLUBS.find((c) => c.id === match.participant2.clubId);
@@ -74,7 +84,6 @@ export const MatchDetails: React.FC = () => {
   const p2Winner = isCompleted && match.winnerId === match.participant2.id;
   const currentOfficial = AuthService.getCurrentOfficial();
   const canOpenScoringConsole = AuthService.isAuthorizedForMatch(currentOfficial, match);
-  const demoMode = isDemoMode();
 
   const handleShare = async () => {
     const url = window.location.href;
@@ -190,12 +199,7 @@ export const MatchDetails: React.FC = () => {
             ) : (
               <span className="text-xs font-mono font-semibold text-text-secondary flex items-center gap-1">
                 <Clock className="w-4 h-4 text-primary" />
-                {new Date(match.scheduledTime).toLocaleString([], {
-                  month: 'short',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
+                {formatChampionshipDateTime(match.scheduledTime)}
               </span>
             )}
           </div>
@@ -322,7 +326,7 @@ export const MatchDetails: React.FC = () => {
             <div className="flex items-center gap-2">
               <UserCheck className="w-4 h-4 text-secondary" />
               <span>
-                Assigned Official: <strong className="text-white">{official.name}</strong> ({official.certifiedFederation})
+                Assigned Official: <strong className="text-white">{officialDisplay.name}</strong> ({officialDisplay.certifiedFederation})
               </span>
             </div>
             <span className="hidden sm:inline text-[#292929]">|</span>
@@ -573,9 +577,9 @@ export const MatchDetails: React.FC = () => {
           {/* Bottom Broadcast Bar */}
           <div className="pt-6 border-t border-[#222222] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-[#71717A]">
             <div className="flex items-center gap-3">
-              <span className="text-white font-bold">{official.name}</span>
+              <span className="text-white font-bold">{officialDisplay.name}</span>
               <span>•</span>
-              <span>{official.certifiedFederation}</span>
+              <span>{officialDisplay.certifiedFederation}</span>
               <span>•</span>
               <span>Court: {match.courtCourtNumber || 'Main Arena'}</span>
             </div>

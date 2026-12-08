@@ -39,6 +39,7 @@ import { AdminPlayersPanel } from './components/AdminPlayersPanel';
 import { AdminUmpiresPanel } from './components/AdminUmpiresPanel';
 import { AdminResultsPanel } from './components/AdminResultsPanel';
 import { AdminSettingsPanel } from './components/AdminSettingsPanel';
+import { classifyMatchBucket, ELIGIBLE_MATCH_OFFICIAL_ROLES } from '../../utils/officialEligibility';
 
 type AdminTab =
   | 'overview'
@@ -68,8 +69,11 @@ export const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     const unsub = AuthService.subscribeAuth((next) => setCurrentUser(next));
+    if (isLiveMode() && officials.length === 0) {
+      void SupabaseDataService.refreshOfficialsDirectory().catch(() => {});
+    }
     return unsub;
-  }, []);
+  }, [officials.length]);
 
   const notify = (msg: string, explicitType?: 'success' | 'error') => {
     const inferredError =
@@ -136,15 +140,11 @@ export const AdminDashboard: React.FC = () => {
     );
   }
 
-  const liveMatches = matches.filter((m) => m.status === 'live');
-  const upcomingMatches = matches.filter((m) =>
-    ['upcoming', 'scheduled', 'ready', 'paused'].includes(m.status)
-  );
-  const completedMatches = matches.filter((m) =>
-    ['completed', 'walkover', 'withdrawal'].includes(m.status)
-  );
+  const liveMatches = matches.filter((m) => classifyMatchBucket(m.status) === 'live');
+  const upcomingMatches = matches.filter((m) => classifyMatchBucket(m.status) === 'upcoming');
+  const completedMatches = matches.filter((m) => classifyMatchBucket(m.status) === 'completed');
   const activeOfficialsList = officials.filter(
-    (o) => o.isActive !== false && o.role !== 'super_admin' && o.role !== 'admin'
+    (o) => o.isActive !== false && ELIGIBLE_MATCH_OFFICIAL_ROLES.has(o.role)
   );
 
   const handleManualSync = async () => {
@@ -326,7 +326,7 @@ export const AdminDashboard: React.FC = () => {
                 { id: 'matches', label: 'Matches & Brackets', icon: Calendar },
                 { id: 'sports', label: `Sports & ${DEMO_EVENT_CATEGORIES.length} Categories`, icon: Trophy },
                 { id: 'participants', label: 'Players, Teams & CSV', icon: Users },
-                { id: 'officials', label: 'Umpire Management', icon: UserCheck },
+                { id: 'officials', label: 'Officials Management', icon: UserCheck },
                 { id: 'results', label: 'Results & Audit Logs', icon: CheckCircle },
                 { id: 'settings', label: 'Settings & Announcements', icon: Settings },
               ].map((item) => {

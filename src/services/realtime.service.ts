@@ -8,6 +8,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../lib/supabase';
 import { isLiveMode } from '../config/app-mode';
 import { useChampionshipStore } from '../store/useChampionshipStore';
+import { AuthService } from './auth.service';
 import { SupabaseDataService } from './supabaseData.service';
 
 export type RealtimeConnectionStatus = 'connected' | 'reconnecting' | 'offline' | 'saving' | 'error';
@@ -126,6 +127,13 @@ export class RealtimeService {
               return;
             }
 
+            const existingInStore = useChampionshipStore.getState().getMatch(newMatch.id);
+            if (!existingInStore) {
+              void SupabaseDataService.refreshMatchById(newMatch.id);
+              this.markSynced();
+              return;
+            }
+
             useChampionshipStore.getState().applyRealtimeMatchRow({
               id: newMatch.id,
               status: newMatch.status,
@@ -139,7 +147,6 @@ export class RealtimeService {
               winnerId: newMatch.winner_participant_id || undefined,
               resultType: newMatch.result_type || undefined,
               cancellationReason: newMatch.cancellation_reason || undefined,
-              scoreVersion: newMatch.version,
             });
             this.markSynced();
           }
@@ -198,8 +205,46 @@ export class RealtimeService {
             const row = (payload.new || payload.old) as any;
             if (row?.match_id) {
               void SupabaseDataService.refreshMatchById(row.match_id);
-              this.markSynced();
             }
+            void AuthService.refreshLiveOfficialProfile();
+            void SupabaseDataService.refreshOfficialsDirectory().catch(() => {});
+            this.markSynced();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'umpire_sport_assignments' },
+          () => {
+            void AuthService.refreshLiveOfficialProfile();
+            void SupabaseDataService.refreshOfficialsDirectory().catch(() => {});
+            this.markSynced();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'umpire_category_assignments' },
+          () => {
+            void AuthService.refreshLiveOfficialProfile();
+            void SupabaseDataService.refreshOfficialsDirectory().catch(() => {});
+            this.markSynced();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'profiles' },
+          () => {
+            void AuthService.refreshLiveOfficialProfile();
+            void SupabaseDataService.refreshOfficialsDirectory().catch(() => {});
+            this.markSynced();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'head_umpire_team_assignments' },
+          () => {
+            void AuthService.refreshLiveOfficialProfile();
+            void SupabaseDataService.refreshOfficialsDirectory().catch(() => {});
+            this.markSynced();
           }
         )
         .subscribe((status) => {
