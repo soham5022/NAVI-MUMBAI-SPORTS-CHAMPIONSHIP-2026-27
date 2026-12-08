@@ -20,6 +20,7 @@ export interface OfficialUser {
   assignedMatchIds: string[];
   reportingHeadUmpireBySport?: Record<string, string>;
   isActive?: boolean;
+  mustChangePassword?: boolean;
 }
 
 export function isDeveloperOwner(official: OfficialUser | null | undefined): boolean {
@@ -245,6 +246,7 @@ export class AuthService {
       assignedMatchIds: (matchRows || []).map((r: { match_id: string }) => r.match_id),
       reportingHeadUmpireBySport,
       isActive: profile.is_active !== false,
+      mustChangePassword: Boolean(profile.must_change_password),
     };
   }
 
@@ -558,5 +560,36 @@ export class AuthService {
     }
 
     return official.assignedMatchIds.includes(match.id) || match.assignedOfficialId === official.id;
+  }
+
+  /**
+   * Enforces mandatory password change on first login after temporary-password provisioning.
+   */
+  public static async completeFirstLoginPasswordChange(newPassword: string): Promise<OfficialUser | null> {
+    const clean = newPassword.trim();
+    if (clean.length < 8) {
+      throw new Error('Password must be at least 8 characters long.');
+    }
+
+    if (isLiveMode()) {
+      const supabase = requireSupabaseClient();
+      const { error: authErr } = await supabase.auth.updateUser({ password: clean });
+      if (authErr) {
+        throw new Error(authErr.message || 'Failed to update Supabase Auth password.');
+      }
+      const { error: rpcErr } = await supabase.rpc('rpc_clear_must_change_password');
+      if (rpcErr) {
+        throw new Error(rpcErr.message || 'Password updated, but failed to clear reset flag.');
+      }
+      return await this.refreshLiveOfficialProfile();
+    }
+
+    const current = this.getCurrentOfficial();
+    if (!current) {
+      throw new Error('UNAUTHENTICATED: No active official session.');
+    }
+    const updated: OfficialUser = { ...current, mustChangePassword: false };
+    this.setActiveOfficial(updated);
+    return updated;
   }
 }

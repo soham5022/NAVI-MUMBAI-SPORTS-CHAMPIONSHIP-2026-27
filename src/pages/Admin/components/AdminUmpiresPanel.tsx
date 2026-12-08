@@ -5,7 +5,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Edit3,
+  KeyRound,
   Link2,
   Mail,
   Phone,
@@ -29,6 +31,17 @@ import { classifyMatchBucket } from '../../../utils/officialEligibility';
 
 interface AdminUmpiresPanelProps {
   onNotify: (msg: string, type?: 'success' | 'error') => void;
+  headUmpireMode?: boolean;
+  scopedSportIds?: string[];
+}
+
+interface OneTimeCredentialsSummary {
+  name: string;
+  email: string;
+  roleLabel: string;
+  sportsLabel: string;
+  temporaryPassword: string | null;
+  recoveryNote: string | null;
 }
 
 type OfficialsSubTab = 'head_umpires' | 'umpires' | 'teams';
@@ -56,7 +69,11 @@ const getRoleLabel = (role: OfficialRole): string => {
   }
 };
 
-export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }) => {
+export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
+  onNotify,
+  headUmpireMode = false,
+  scopedSportIds,
+}) => {
   const {
     officials,
     matches,
@@ -100,6 +117,27 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
   const [formHeadBySport, setFormHeadBySport] = useState<Record<string, string>>({});
   const [modalError, setModalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [oneTimeCredentials, setOneTimeCredentials] = useState<OneTimeCredentialsSummary | null>(
+    null
+  );
+
+  const allowedSportsForModal = useMemo(
+    () =>
+      headUmpireMode && scopedSportIds
+        ? DEMO_SPORTS.filter((s) => scopedSportIds.includes(s.id))
+        : DEMO_SPORTS,
+    [headUmpireMode, scopedSportIds]
+  );
+
+  const generateDemoTemporaryPassword = (): string => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#';
+    const buf = new Uint32Array(12);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(buf);
+      return Array.from(buf, (n) => chars[n % chars.length]).join('');
+    }
+    return `SxTmp${Date.now().toString().slice(-6)}!`;
+  };
 
   const sportMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -269,13 +307,25 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
     }
   }, [sportFilter, roleFilter, statusFilter, searchQuery, headUmpires, umpireAccounts, matches]);
 
-  const openAddModal = (defaultRole: OfficialRole = activeTab === 'head_umpires' ? 'chief_referee' : 'umpire') => {
+  const openAddModal = (
+    defaultRole: OfficialRole = headUmpireMode
+      ? 'umpire'
+      : activeTab === 'head_umpires'
+      ? 'chief_referee'
+      : 'umpire'
+  ) => {
     setEditingOfficial(null);
+    setOneTimeCredentials(null);
     setFormName('');
     setFormEmail('');
     setFormPhone('');
-    setFormRole(defaultRole);
-    const initialSports = sportFilter !== 'all' ? [sportFilter] : ['badminton'];
+    setFormRole(headUmpireMode ? 'umpire' : defaultRole);
+    const initialSports =
+      headUmpireMode && scopedSportIds
+        ? scopedSportIds.slice(0, 1)
+        : sportFilter !== 'all'
+        ? [sportFilter]
+        : ['badminton'];
     setFormSports(initialSports);
     setFormCategories([]);
     setFormIsActive(true);
@@ -350,6 +400,17 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
       return;
     }
 
+    if (headUmpireMode) {
+      if (formRole !== 'umpire') {
+        setModalError('Head Umpires may only create regular Umpire accounts.');
+        return;
+      }
+      if (scopedSportIds && formSports.some((sid) => !scopedSportIds.includes(sid))) {
+        setModalError('Head Umpires can only assign umpires within their authorized sports.');
+        return;
+      }
+    }
+
     if (formRole === 'super_admin' && !canGrantAdminRole && (!editingOfficial || editingOfficial.role !== 'super_admin')) {
       setModalError('Forbidden: SPORTXTREME Admin cannot promote accounts to super_admin.');
       return;
@@ -368,6 +429,8 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
 
     setIsSubmitting(true);
     try {
+      const sportsLabel =
+        formSports.map((sid) => sportMap.get(sid) || sid).join(', ') || 'Unassigned';
       if (isLiveMode()) {
         if (editingOfficial) {
           if (formRole !== editingOfficial.role && editingOfficial.role !== 'super_admin') {
@@ -385,7 +448,6 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             isActive: formIsActive,
             headUmpireBySport: formHeadBySport,
           });
-          // Ensure removed reporting Head Umpire links are cleared too
           if (UMPIRE_OPERATIONAL_ROLES.includes(formRole)) {
             for (const sportId of formSports) {
               const selectedHeadId = formHeadBySport[sportId] || '';
@@ -403,6 +465,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             }
           }
           onNotify(`Updated ${cleanName} in PostgreSQL.`, 'success');
+          setIsModalOpen(false);
         } else {
           const result = await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
             displayName: cleanName,
@@ -416,11 +479,19 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             headUmpireBySport: formHeadBySport,
           });
           onNotify(
-            result.invited
-              ? `Created & invited ${cleanName} (${getRoleLabel(formRole)}) via Supabase Auth.`
-              : `Linked existing Supabase Auth account for ${cleanName} (${getRoleLabel(formRole)}).`,
+            result.created
+              ? `Created login for ${cleanName} (${getRoleLabel(formRole)}). Share the one-time password securely.`
+              : `Linked existing Auth account for ${cleanName} (${getRoleLabel(formRole)}).`,
             'success'
           );
+          setOneTimeCredentials({
+            name: cleanName,
+            email: cleanEmail,
+            roleLabel: getRoleLabel(formRole),
+            sportsLabel,
+            temporaryPassword: result.temporaryPassword,
+            recoveryNote: result.recoveryNote,
+          });
         }
       } else {
         if (editingOfficial) {
@@ -447,7 +518,12 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             });
           }
           onNotify(`Updated ${cleanName} in Official Directory.`, 'success');
+          setIsModalOpen(false);
         } else {
+          const demoHeadMap =
+            headUmpireMode && currentUser
+              ? Object.fromEntries(formSports.map((sid) => [sid, currentUser.id]))
+              : formHeadBySport;
           createOfficial(
             {
               name: cleanName,
@@ -458,14 +534,22 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
               assignedSportIds: formSports,
               assignedCategoryIds: formCategories,
               isActive: formIsActive,
-              headUmpireBySport: formHeadBySport,
+              headUmpireBySport: demoHeadMap,
             },
             actorName
           );
-          onNotify(`Provisioned ${cleanName} (${getRoleLabel(formRole)}).`, 'success');
+          const demoTempPass = generateDemoTemporaryPassword();
+          onNotify(`Created login for ${cleanName} (${getRoleLabel(formRole)}).`, 'success');
+          setOneTimeCredentials({
+            name: cleanName,
+            email: cleanEmail,
+            roleLabel: getRoleLabel(formRole),
+            sportsLabel,
+            temporaryPassword: demoTempPass,
+            recoveryNote: null,
+          });
         }
       }
-      setIsModalOpen(false);
     } catch (err: any) {
       setModalError(err?.message || 'Failed to save official account.');
     } finally {
@@ -570,6 +654,27 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
 
   return (
     <div className="space-y-6">
+      {headUmpireMode ? (
+        <div className="bg-[#0F0F0F] border border-[#292929] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-condensed font-black uppercase tracking-wider text-white flex items-center gap-2">
+              <KeyRound className="w-5 h-5 text-[#FF0000]" /> MATCH-DAY UMPIRE PROVISIONING
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Create an active Umpire login directly within your authorized sports ({allowedSportsForModal.map((s) => s.name).join(', ') || 'No sports assigned'}).
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={allowedSportsForModal.length === 0}
+            onClick={() => openAddModal('umpire')}
+            className="px-5 py-3 bg-[#FF0000] hover:bg-red-700 disabled:bg-zinc-800 disabled:text-zinc-500 text-white font-condensed font-black uppercase tracking-wider text-sm flex items-center gap-2 shrink-0"
+          >
+            <Plus className="w-4 h-4" /> + ADD UMPIRE / CREATE LOGIN
+          </button>
+        </div>
+      ) : (
+      <>
       {/* Header + CTA */}
       <div className="bg-[#0F0F0F] border border-[#292929] p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -1397,6 +1502,8 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
           </div>
         </div>
       )}
+      </>
+      )}
 
       {/* ADD / EDIT OFFICIAL MODAL */}
       {isModalOpen && (
@@ -1405,7 +1512,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             <div className="flex items-center justify-between border-b border-[#222] pb-4">
               <div>
                 <h3 className="text-xl font-condensed font-black uppercase tracking-wider text-white">
-                  {editingOfficial ? `EDIT OFFICIAL · ${editingOfficial.name}` : 'ADD NEW OFFICIAL'}
+                  {editingOfficial ? `EDIT OFFICIAL · ${editingOfficial.name}` : 'ADD NEW OFFICIAL LOGIN'}
                 </h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   {isLiveMode()
@@ -1415,7 +1522,10 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
               </div>
               <button
                 type="button"
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => {
+                  setOneTimeCredentials(null);
+                  setIsModalOpen(false);
+                }}
                 className="p-1.5 text-zinc-400 hover:text-white border border-transparent hover:border-[#292929]"
                 aria-label="Close modal"
               >
@@ -1433,10 +1543,86 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
               </div>
             )}
 
+            {oneTimeCredentials ? (
+              <div className="bg-[#080808] border border-green-700/70 p-5 space-y-4">
+                <div className="flex items-center gap-2 text-green-300 font-condensed font-black uppercase text-lg">
+                  <CheckCircle2 className="w-5 h-5 text-green-400" />
+                  {oneTimeCredentials.temporaryPassword
+                    ? 'LOGIN CREATED SUCCESSFULLY — COPY NOW'
+                    : 'EXISTING OFFICIAL ACCOUNT LINKED'}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-[#0F0F0F] border border-[#292929] p-4">
+                  <div>
+                    <div className="text-zinc-500 uppercase font-bold">Official Name</div>
+                    <div className="text-white font-bold mt-0.5">{oneTimeCredentials.name}</div>
+                  </div>
+                  <div>
+                    <div className="text-zinc-500 uppercase font-bold">Email Login</div>
+                    <div className="text-white font-mono mt-0.5">{oneTimeCredentials.email}</div>
+                  </div>
+                  <div>
+                    <div className="text-zinc-500 uppercase font-bold">Role</div>
+                    <div className="text-white font-bold mt-0.5">{oneTimeCredentials.roleLabel}</div>
+                  </div>
+                  <div>
+                    <div className="text-zinc-500 uppercase font-bold">Authorized Sports</div>
+                    <div className="text-white mt-0.5">{oneTimeCredentials.sportsLabel}</div>
+                  </div>
+                </div>
+
+                {oneTimeCredentials.temporaryPassword ? (
+                  <div className="bg-amber-950/40 border border-amber-600/60 p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                        One-Time Temporary Password (Shown Once — Not Saved)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const text = `SPORTXTREME Officials Login\nEmail: ${oneTimeCredentials.email}\nTemporary Password: ${oneTimeCredentials.temporaryPassword}\nNote: You will be required to set a new password on first login.`;
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            void navigator.clipboard.writeText(text);
+                            onNotify('Copied login credentials to clipboard.', 'success');
+                          }
+                        }}
+                        className="px-3 py-1 bg-[#FF0000] hover:bg-red-700 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" /> Copy Credentials
+                      </button>
+                    </div>
+                    <div className="px-3 py-2 bg-[#080808] border border-[#292929] font-mono text-base font-bold text-white select-all">
+                      {oneTimeCredentials.temporaryPassword}
+                    </div>
+                    <p className="text-[11px] text-amber-200/90">
+                      Share securely with the official. On first sign-in at the Officials Login page, they will be required to set a new personal password.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-3 bg-[#0F0F0F] border border-[#292929] text-xs text-zinc-300">
+                    {oneTimeCredentials.recoveryNote ||
+                      'Existing Auth login linked safely with its existing password preserved.'}
+                  </div>
+                )}
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOneTimeCredentials(null);
+                      setIsModalOpen(false);
+                    }}
+                    className="px-6 py-2 bg-[#FF0000] hover:bg-red-700 text-white font-condensed font-black uppercase tracking-wider text-sm"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleModalSubmit} className="space-y-4">
               {isLiveMode() && !editingOfficial && (
                 <div className="px-3.5 py-2.5 bg-[#080808] border border-[#222] text-xs text-zinc-400">
-                  Existing officials are linked automatically by email. New officials receive an email invitation to set up their password and access their dashboard.
+                  Accounts are provisioned automatically on the server: new emails receive a secure temporary password (shown once), and existing accounts are safely linked without overwriting passwords.
                 </div>
               )}
 
@@ -1487,16 +1673,22 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
                     </label>
                     <select
                       value={formRole}
-                      disabled={editingOfficial?.role === 'super_admin'}
+                      disabled={headUmpireMode || editingOfficial?.role === 'super_admin'}
                       onChange={(e) => setFormRole(e.target.value as OfficialRole)}
                       className="w-full px-3 py-2 bg-[#080808] border border-[#292929] text-sm text-white focus:border-[#FF0000] outline-none disabled:opacity-60"
                     >
-                      <option value="chief_referee">Head Umpire</option>
-                      <option value="umpire">Umpire</option>
-                      <option value="referee">Referee</option>
-                      <option value="scorer">Scorer</option>
-                      <option value="timekeeper">Timekeeper</option>
-                      {canGrantAdminRole && <option value="admin">SPORTXTREME Admin</option>}
+                      {headUmpireMode ? (
+                        <option value="umpire">Umpire</option>
+                      ) : (
+                        <>
+                          <option value="chief_referee">Head Umpire</option>
+                          <option value="umpire">Umpire</option>
+                          <option value="referee">Referee</option>
+                          <option value="scorer">Scorer</option>
+                          <option value="timekeeper">Timekeeper</option>
+                          {canGrantAdminRole && <option value="admin">SPORTXTREME Admin</option>}
+                        </>
+                      )}
                     </select>
                   </div>
                   <div>
@@ -1528,16 +1720,27 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
                 />
               </div>
 
+              {!editingOfficial && (
+                <div className="px-3.5 py-2.5 bg-[#080808] border border-[#222] flex items-center justify-between text-xs">
+                  <span className="font-bold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-[#FF0000]" /> Temporary Password
+                  </span>
+                  <span className="text-zinc-300 font-mono">
+                    Auto-generated securely &amp; displayed once
+                  </span>
+                </div>
+              )}
+
               {/* Multi-select Assigned Sports */}
               <div className="bg-[#080808] border border-[#222] p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Assigned Sport(s) — Multi-Select ({formSports.length}/14)
+                    Assigned Sport(s) — Multi-Select ({formSports.length}/{allowedSportsForModal.length})
                   </label>
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setFormSports(DEMO_SPORTS.map((s) => s.id))}
+                      onClick={() => setFormSports(allowedSportsForModal.map((s) => s.id))}
                       className="text-[10px] font-bold uppercase text-zinc-400 hover:text-white"
                     >
                       Select All
@@ -1556,7 +1759,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {DEMO_SPORTS.map((sport) => {
+                  {allowedSportsForModal.map((sport) => {
                     const selected = formSports.includes(sport.id);
                     return (
                       <button
@@ -1670,13 +1873,14 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   {isSubmitting
-                    ? 'Saving...'
+                    ? 'Creating...'
                     : editingOfficial
                     ? 'Save Changes'
-                    : 'Provision Official'}
+                    : 'CREATE LOGIN'}
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

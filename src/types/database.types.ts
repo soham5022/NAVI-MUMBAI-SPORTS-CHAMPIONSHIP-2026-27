@@ -30,6 +30,7 @@ export interface DatabaseProfile {
   role: OfficialRole;
   certified_federation?: string;
   is_active: boolean;
+  must_change_password?: boolean;
   created_at: string;
   updated_at: string;
 }

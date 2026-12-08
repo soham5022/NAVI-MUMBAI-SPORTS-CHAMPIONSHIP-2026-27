@@ -34,6 +34,7 @@ import { SupabaseDataService } from '../../services/supabaseData.service';
 import { isLiveMode } from '../../config/app-mode';
 import { BRANDING } from '../../config/branding';
 import { AdminMatchesPanel } from '../Admin/components/AdminMatchesPanel';
+import { AdminUmpiresPanel } from '../Admin/components/AdminUmpiresPanel';
 import { QuickMatchModal } from '../../components/match/QuickMatchModal';
 import { classifyMatchBucket, ELIGIBLE_MATCH_OFFICIAL_ROLES } from '../../utils/officialEligibility';
 
@@ -333,7 +334,13 @@ export const ChiefRefereeDashboard: React.FC = () => {
         )}
 
         {activeTab === 'umpires' && (
-          <div className="bg-[#0F0F0F] border border-[#292929] p-5 space-y-4">
+          <div className="space-y-4">
+            <AdminUmpiresPanel
+              onNotify={notify}
+              headUmpireMode
+              scopedSportIds={allowedSportIds}
+            />
+            <div className="bg-[#0F0F0F] border border-[#292929] p-5 space-y-4">
             <div className="flex items-center gap-2 text-sm font-black uppercase text-white">
               <Shield className="w-4 h-4 text-[#FF0000]" />
               <span>Certified Umpire Roster &amp; Court Availability</span>
@@ -392,6 +399,7 @@ export const ChiefRefereeDashboard: React.FC = () => {
                   })}
                 </tbody>
               </table>
+            </div>
             </div>
           </div>
         )}

@@ -1042,17 +1042,18 @@ export class SupabaseDataService {
     assignedCategoryIds?: string[];
     isActive?: boolean;
     headUmpireBySport?: Record<string, string>;
-  }): Promise<{ officialId: string; invited: boolean; existedInAuth: boolean }> {
+  }): Promise<{
+    officialId: string;
+    created: boolean;
+    existedInAuth: boolean;
+    temporaryPassword: string | null;
+    recoveryNote: string | null;
+  }> {
     const supabase = requireSupabaseClient();
     await this.ensureEventCodeCache();
     const categoryUuids = (input.assignedCategoryIds || [])
       .map((cid) => this.resolveEventUuid(cid))
       .filter((id) => id.includes('-'));
-
-    const redirectTo =
-      typeof window !== 'undefined' && window.location?.origin
-        ? `${window.location.origin}/officials`
-        : undefined;
 
     const { data, error } = await supabase.functions.invoke('admin-provision-official', {
       body: {
@@ -1065,7 +1066,6 @@ export class SupabaseDataService {
         assignedCategoryIds: categoryUuids,
         isActive: input.isActive !== false,
         headUmpireBySport: input.headUmpireBySport,
-        redirectTo,
       },
     });
 
@@ -1092,8 +1092,10 @@ export class SupabaseDataService {
     await this.bootstrapLiveChampionship();
     return {
       officialId: String(data?.officialId || ''),
-      invited: Boolean(data?.invited),
+      created: Boolean(data?.created),
       existedInAuth: Boolean(data?.existedInAuth),
+      temporaryPassword: data?.temporaryPassword ? String(data.temporaryPassword) : null,
+      recoveryNote: data?.recoveryNote ? String(data.recoveryNote) : null,
     };
   }
 

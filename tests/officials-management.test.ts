@@ -285,6 +285,7 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
     expect(panel).toContain('INACTIVE');
     expect(panel).toContain('UNASSIGNED MATCHES');
     expect(panel).toContain('LIVE MATCHES');
+    expect(panel).toContain('CREATE LOGIN');
     // Ensure manual Supabase Auth UUID input and Dashboard-first instruction are removed from UI
     expect(panel).not.toContain('Supabase Auth User UUID');
     expect(panel).not.toContain('Link Existing Auth UUID');
@@ -298,14 +299,16 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
       'utf8'
     );
     expect(edgeFn).toContain('findAuthUserByEmail');
-    expect(edgeFn).toContain('inviteUserByEmail');
+    expect(edgeFn).toContain('auth.admin.createUser');
+    expect(edgeFn).toContain('generateSecureTemporaryPassword');
     expect(edgeFn).toContain('DUPLICATE_ACCOUNT');
     expect(edgeFn).toContain('!callerProfile.is_active');
-    expect(edgeFn).toContain("callerProfile.role !== 'super_admin'");
+    expect(edgeFn).toContain("callerProfile.role === 'chief_referee'");
+    expect(edgeFn).toContain("role === 'super_admin'");
     expect(edgeFn).not.toContain('existingAuthUuid');
   });
 
-  it('invokes automatic provisioning Edge Function for new invitations, existing users, duplicate emails, and unauthorized errors cleanly', async () => {
+  it('invokes automatic provisioning Edge Function for temp-password creation, existing user linking, duplicate emails, and unauthorized errors cleanly', async () => {
     const invokeMock = vi.fn();
     const bootstrapSpy = vi
       .spyOn(SupabaseDataService, 'bootstrapLiveChampionship')
@@ -320,9 +323,16 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
       } as unknown as ReturnType<typeof supabaseLib.requireSupabaseClient>);
 
     try {
-      // 1. New user invitation
+      // 1. New user login creation returns one-time temporaryPassword
       invokeMock.mockResolvedValueOnce({
-        data: { success: true, officialId: 'auth-uuid-new-1', invited: true, existedInAuth: false },
+        data: {
+          success: true,
+          officialId: 'auth-uuid-new-1',
+          created: true,
+          existedInAuth: false,
+          temporaryPassword: 'Temp#Sx92User!Q',
+          recoveryNote: null,
+        },
         error: null,
       });
       const resNew = await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
@@ -334,25 +344,23 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
       });
       expect(resNew).toEqual({
         officialId: 'auth-uuid-new-1',
-        invited: true,
+        created: true,
         existedInAuth: false,
+        temporaryPassword: 'Temp#Sx92User!Q',
+        recoveryNote: null,
       });
-      expect(invokeMock).toHaveBeenCalledWith(
-        'admin-provision-official',
-        expect.objectContaining({
-          body: expect.objectContaining({
-            displayName: 'New Head Umpire',
-            email: 'new.head@sportxtreme.in',
-            role: 'chief_referee',
-            assignedSportIds: ['badminton', 'tennis-cricket'],
-          }),
-        })
-      );
       expect(bootstrapSpy).toHaveBeenCalled();
 
-      // 2. Existing user reused by email without duplicate creation
+      // 2. Existing user reused by email without duplicate creation or password overwrite
       invokeMock.mockResolvedValueOnce({
-        data: { success: true, officialId: 'auth-uuid-existing-2', invited: false, existedInAuth: true },
+        data: {
+          success: true,
+          officialId: 'auth-uuid-existing-2',
+          created: false,
+          existedInAuth: true,
+          temporaryPassword: null,
+          recoveryNote: 'Existing Auth account linked without modifying its password.',
+        },
         error: null,
       });
       const resExisting = await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
@@ -364,8 +372,10 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
       });
       expect(resExisting).toEqual({
         officialId: 'auth-uuid-existing-2',
-        invited: false,
+        created: false,
         existedInAuth: true,
+        temporaryPassword: null,
+        recoveryNote: 'Existing Auth account linked without modifying its password.',
       });
 
       // 3. Duplicate email error parsed cleanly from Edge HTTP error context

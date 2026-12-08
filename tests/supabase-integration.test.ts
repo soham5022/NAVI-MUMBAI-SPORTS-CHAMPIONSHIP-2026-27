@@ -108,6 +108,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
       '20261207000010_on_the_spot_match_ops.sql',
       '20261208000011_fix_match_assignment_and_scheduling.sql',
       '20261208000012_officials_management_system.sql',
+      '20261208000013_temporary_password_reset_flow.sql',
     ]);
 
     const sql006 = fs.readFileSync(path.join(mDir, '20261206000006_phase3_operations.sql'), 'utf8');
@@ -151,7 +152,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
     expect(fs.existsSync(edgeFnPath)).toBe(true);
     const edgeFnText = fs.readFileSync(edgeFnPath, 'utf8');
     expect(edgeFnText).toContain('SUPABASE_SERVICE_ROLE_KEY');
-    expect(edgeFnText).toContain('inviteUserByEmail');
+    expect(edgeFnText).toContain('createUser');
     expect(edgeFnText).not.toMatch(/defaultPassword|tempPassword/i);
 
     const catalogSql = fs.readFileSync(path.resolve('supabase/seed_catalog.sql'), 'utf8');

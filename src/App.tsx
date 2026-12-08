@@ -1,13 +1,13 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
-import { WifiOff, RefreshCw, AlertTriangle, Database } from 'lucide-react';
+import { WifiOff, RefreshCw, AlertTriangle, Database, KeyRound } from 'lucide-react';
 import { AnnouncementBar } from './components/layout/AnnouncementBar';
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { ScrollToTop } from './components/common/ScrollToTop';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { RealtimeService } from './services/realtime.service';
-import { AuthService } from './services/auth.service';
+import { AuthService, OfficialUser } from './services/auth.service';
 import { SupabaseDataService } from './services/supabaseData.service';
 import { useChampionshipStore } from './store/useChampionshipStore';
 import { getLiveModeConfigError, isDemoMode, isLiveMode } from './config/app-mode';
@@ -65,6 +65,41 @@ const AppShell: React.FC = () => {
   const liveModeActive = isLiveMode();
   const demoModeActive = isDemoMode();
   const liveConfigError = getLiveModeConfigError();
+
+  const [currentOfficial, setCurrentOfficial] = useState<OfficialUser | null>(() =>
+    AuthService.getCurrentOfficial()
+  );
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwSaving, setPwSaving] = useState(false);
+
+  useEffect(() => {
+    return AuthService.subscribeAuth((next) => setCurrentOfficial(next));
+  }, []);
+
+  const handleFirstLoginPasswordUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwError(null);
+    if (newPassword.trim().length < 8) {
+      setPwError('New password must be at least 8 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('Passwords do not match.');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      await AuthService.completeFirstLoginPasswordChange(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err: any) {
+      setPwError(err?.message || 'Failed to update password.');
+    } finally {
+      setPwSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (liveModeActive && !liveConfigError) {
@@ -182,6 +217,68 @@ const AppShell: React.FC = () => {
       </main>
 
       {!isLanding && <Footer />}
+
+      {currentOfficial?.mustChangePassword && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0F0F0F] border border-[#FF0000]/70 w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center gap-2.5 text-[#FF0000]">
+              <KeyRound className="w-6 h-6" />
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-widest">
+                  FIRST LOGIN SECURITY REQUIREMENT
+                </div>
+                <h2 className="text-xl font-condensed font-black uppercase text-white">
+                  Set Your Personal Password
+                </h2>
+              </div>
+            </div>
+            <p className="text-xs text-zinc-300">
+              Signed in as <strong>{currentOfficial.email}</strong> with a temporary password. Choose a new password (min 8 characters) to continue.
+            </p>
+            {pwError && (
+              <div className="p-2.5 bg-red-950/60 border border-red-700 text-red-200 text-xs">
+                {pwError}
+              </div>
+            )}
+            <form onSubmit={handleFirstLoginPasswordUpdate} className="space-y-3">
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="New password (min 8 chars)"
+                className="w-full px-3 py-2 bg-[#080808] border border-[#292929] text-sm text-white focus:border-[#FF0000] outline-none"
+              />
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirm new password"
+                className="w-full px-3 py-2 bg-[#080808] border border-[#292929] text-sm text-white focus:border-[#FF0000] outline-none"
+              />
+              <div className="flex justify-between items-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => void AuthService.logout()}
+                  className="text-xs uppercase font-bold text-zinc-400 hover:text-white"
+                >
+                  Sign Out
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwSaving}
+                  className="px-5 py-2 bg-[#FF0000] hover:bg-red-700 disabled:bg-zinc-800 text-white text-xs font-black uppercase tracking-wider"
+                >
+                  {pwSaving ? 'Updating...' : 'Save Password & Continue'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
