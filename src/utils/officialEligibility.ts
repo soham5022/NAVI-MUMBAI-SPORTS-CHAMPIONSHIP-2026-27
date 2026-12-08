@@ -81,3 +81,23 @@ export function getEligibleOfficialsForMatch(
     .filter((o) => isOfficialEligibleForSportCategory(o, sportId, categoryId))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/**
+ * Validates strong password rules for manual temporary password creation:
+ * minimum 12 characters with uppercase, lowercase, and at least one number or symbol.
+ */
+export function validateStrongOfficialPassword(
+  password: string,
+  confirmPassword?: string
+): string | null {
+  if (!password || password.length < 12) {
+    return 'Password must be at least 12 characters long.';
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) {
+    return 'Strong password required: include uppercase, lowercase, and at least one number or symbol.';
+  }
+  if (confirmPassword !== undefined && password !== confirmPassword) {
+    return 'Password and Confirm Password do not match.';
+  }
+  return null;
+}

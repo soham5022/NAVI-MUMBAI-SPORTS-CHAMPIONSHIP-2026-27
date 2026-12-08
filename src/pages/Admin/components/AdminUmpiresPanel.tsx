@@ -7,6 +7,8 @@ import {
   ChevronUp,
   Copy,
   Edit3,
+  Eye,
+  EyeOff,
   KeyRound,
   Link2,
   Mail,
@@ -27,7 +29,10 @@ import { SupabaseDataService } from '../../../services/supabaseData.service';
 import { useChampionshipStore } from '../../../store/useChampionshipStore';
 import { OfficialRole } from '../../../types/database.types';
 import { formatChampionshipDateTime } from '../../../utils/championshipDateTime';
-import { classifyMatchBucket } from '../../../utils/officialEligibility';
+import {
+  classifyMatchBucket,
+  validateStrongOfficialPassword,
+} from '../../../utils/officialEligibility';
 
 interface AdminUmpiresPanelProps {
   onNotify: (msg: string, type?: 'success' | 'error') => void;
@@ -41,6 +46,7 @@ interface OneTimeCredentialsSummary {
   roleLabel: string;
   sportsLabel: string;
   temporaryPassword: string | null;
+  manualPasswordUsed?: boolean;
   recoveryNote: string | null;
 }
 
@@ -117,6 +123,10 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
   const [formHeadBySport, setFormHeadBySport] = useState<Record<string, string>>({});
   const [modalError, setModalError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [passwordMode, setPasswordMode] = useState<'auto' | 'manual'>('auto');
+  const [formManualPassword, setFormManualPassword] = useState('');
+  const [formConfirmPassword, setFormConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [oneTimeCredentials, setOneTimeCredentials] = useState<OneTimeCredentialsSummary | null>(
     null
   );
@@ -316,6 +326,10 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
   ) => {
     setEditingOfficial(null);
     setOneTimeCredentials(null);
+    setPasswordMode('auto');
+    setFormManualPassword('');
+    setFormConfirmPassword('');
+    setShowPassword(false);
     setFormName('');
     setFormEmail('');
     setFormPhone('');
@@ -427,6 +441,17 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
       return;
     }
 
+    if (!editingOfficial && passwordMode === 'manual') {
+      const pwValidationError = validateStrongOfficialPassword(
+        formManualPassword,
+        formConfirmPassword
+      );
+      if (pwValidationError) {
+        setModalError(pwValidationError);
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const sportsLabel =
@@ -490,11 +515,13 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
             assignedCategoryIds: formCategories,
             isActive: formIsActive,
             headUmpireBySport: formHeadBySport,
+            ...(passwordMode === 'manual' ? { manualPassword: formManualPassword } : {}),
           });
+          const usedManual = passwordMode === 'manual';
           onNotify(
             result.created
-              ? `Created login for ${cleanName} (${getRoleLabel(formRole)}). Share the one-time password securely.`
-              : `Linked existing Auth account for ${cleanName} (${getRoleLabel(formRole)}).`,
+              ? `Created login for ${cleanName} (${getRoleLabel(formRole)}).`
+              : `Synced/linked existing Auth account for ${cleanName} (${getRoleLabel(formRole)}).`,
             'success'
           );
           setOneTimeCredentials({
@@ -502,7 +529,8 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
             email: cleanEmail,
             roleLabel: getRoleLabel(formRole),
             sportsLabel,
-            temporaryPassword: result.temporaryPassword,
+            temporaryPassword: usedManual ? null : result.temporaryPassword,
+            manualPasswordUsed: result.created && usedManual,
             recoveryNote: result.recoveryNote,
           });
         }
@@ -551,7 +579,8 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
             },
             actorName
           );
-          const demoTempPass = generateDemoTemporaryPassword();
+          const usedManual = passwordMode === 'manual';
+          const demoTempPass = usedManual ? null : generateDemoTemporaryPassword();
           onNotify(`Created login for ${cleanName} (${getRoleLabel(formRole)}).`, 'success');
           setOneTimeCredentials({
             name: cleanName,
@@ -559,6 +588,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
             roleLabel: getRoleLabel(formRole),
             sportsLabel,
             temporaryPassword: demoTempPass,
+            manualPasswordUsed: usedManual,
             recoveryNote: null,
           });
         }
@@ -1591,10 +1621,22 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
             {modalError && (
               <div
                 role="alert"
-                className="p-3 bg-red-950/60 border border-red-700 text-red-200 text-xs flex items-center gap-2"
+                className="p-3 bg-red-950/60 border border-red-700 text-red-200 text-xs flex flex-wrap items-center justify-between gap-2"
               >
-                <AlertTriangle className="w-4 h-4 shrink-0 text-[#FF0000]" />
-                <span>{modalError}</span>
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-[#FF0000]" />
+                  <span>{modalError}</span>
+                </div>
+                {!editingOfficial && (
+                  <button
+                    type="submit"
+                    onClick={(ev) => void handleModalSubmit(ev)}
+                    disabled={isSubmitting}
+                    className="px-2.5 py-1 bg-[#FF0000] hover:bg-red-700 disabled:bg-zinc-800 text-white text-[10px] font-black uppercase tracking-wider shrink-0"
+                  >
+                    Retry Provisioning
+                  </button>
+                )}
               </div>
             )}
 
@@ -1602,8 +1644,8 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
               <div className="bg-[#080808] border border-green-700/70 p-5 space-y-4">
                 <div className="flex items-center gap-2 text-green-300 font-condensed font-black uppercase text-lg">
                   <CheckCircle2 className="w-5 h-5 text-green-400" />
-                  {oneTimeCredentials.temporaryPassword
-                    ? 'LOGIN CREATED SUCCESSFULLY — COPY NOW'
+                  {oneTimeCredentials.temporaryPassword || oneTimeCredentials.manualPasswordUsed
+                    ? 'LOGIN CREATED SUCCESSFULLY'
                     : 'EXISTING OFFICIAL ACCOUNT LINKED'}
                 </div>
 
@@ -1630,33 +1672,49 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
                   <div className="bg-amber-950/40 border border-amber-600/60 p-4 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                        One-Time Temporary Password (Shown Once — Not Saved)
+                        Generated Temporary Password (Shown Once — Copy Now)
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const text = `SPORTXTREME Officials Login\nEmail: ${oneTimeCredentials.email}\nTemporary Password: ${oneTimeCredentials.temporaryPassword}\nNote: You will be required to set a new password on first login.`;
-                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                            void navigator.clipboard.writeText(text);
-                            onNotify('Copied login credentials to clipboard.', 'success');
-                          }
-                        }}
-                        className="px-3 py-1 bg-[#FF0000] hover:bg-red-700 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1"
-                      >
-                        <Copy className="w-3 h-3" /> Copy Credentials
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          className="px-2.5 py-1 bg-[#080808] border border-[#292929] text-zinc-200 text-[10px] font-bold uppercase flex items-center gap-1"
+                        >
+                          {showPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                          {showPassword ? 'Hide' : 'Show'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const text = `SPORTXTREME Officials Login\nEmail: ${oneTimeCredentials.email}\nTemporary Password: ${oneTimeCredentials.temporaryPassword}\nNote: You will be required to set a new password on first login.`;
+                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                              void navigator.clipboard.writeText(text);
+                              onNotify('Copied login credentials to clipboard.', 'success');
+                            }
+                          }}
+                          className="px-3 py-1 bg-[#FF0000] hover:bg-red-700 text-white text-[10px] font-black uppercase tracking-wider flex items-center gap-1"
+                        >
+                          <Copy className="w-3 h-3" /> Copy Credentials
+                        </button>
+                      </div>
                     </div>
                     <div className="px-3 py-2 bg-[#080808] border border-[#292929] font-mono text-base font-bold text-white select-all">
-                      {oneTimeCredentials.temporaryPassword}
+                      {showPassword
+                        ? oneTimeCredentials.temporaryPassword
+                        : '•'.repeat(oneTimeCredentials.temporaryPassword.length)}
                     </div>
                     <p className="text-[11px] text-amber-200/90">
                       Share securely with the official. On first sign-in at the Officials Login page, they will be required to set a new personal password.
                     </p>
                   </div>
+                ) : oneTimeCredentials.manualPasswordUsed ? (
+                  <div className="p-3 bg-green-950/30 border border-green-700/60 text-xs text-green-200">
+                    Manual password configured and active immediately on Officials Login (not stored in logs). The official will be prompted to update their password on first sign-in.
+                  </div>
                 ) : (
                   <div className="p-3 bg-[#0F0F0F] border border-[#292929] text-xs text-zinc-300">
                     {oneTimeCredentials.recoveryNote ||
-                      'Existing Auth login linked safely with its existing password preserved.'}
+                      'Existing Auth account recovered/linked without deleting user or overwriting its password. Official may sign in normally or reset via Password Recovery.'}
                   </div>
                 )}
 
@@ -1665,6 +1723,9 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
                     type="button"
                     onClick={() => {
                       setOneTimeCredentials(null);
+                      setFormManualPassword('');
+                      setFormConfirmPassword('');
+                      setShowPassword(false);
                       setIsModalOpen(false);
                     }}
                     className="px-6 py-2 bg-[#FF0000] hover:bg-red-700 text-white font-condensed font-black uppercase tracking-wider text-sm"
@@ -1677,7 +1738,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
             <form onSubmit={handleModalSubmit} className="space-y-4">
               {isLiveMode() && !editingOfficial && (
                 <div className="px-3.5 py-2.5 bg-[#080808] border border-[#222] text-xs text-zinc-400">
-                  Accounts are provisioned automatically on the server: new emails receive a secure temporary password (shown once), and existing accounts are safely linked without overwriting passwords.
+                  Accounts are provisioned automatically on the server: new emails receive a temporary password, and existing accounts are safely linked without overwriting passwords.
                 </div>
               )}
 
@@ -1776,13 +1837,101 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
               </div>
 
               {!editingOfficial && (
-                <div className="px-3.5 py-2.5 bg-[#080808] border border-[#222] flex items-center justify-between text-xs">
-                  <span className="font-bold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-[#FF0000]" /> Temporary Password
-                  </span>
-                  <span className="text-zinc-300 font-mono">
-                    Auto-generated securely &amp; displayed once
-                  </span>
+                <div className="bg-[#080808] border border-[#222] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-[#FF0000]" /> Temporary Password
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordMode('auto');
+                          setFormManualPassword('');
+                          setFormConfirmPassword('');
+                        }}
+                        className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider border ${
+                          passwordMode === 'auto'
+                            ? 'bg-[#FF0000] border-[#FF0000] text-white'
+                            : 'bg-[#0F0F0F] border-[#292929] text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        Auto-Generate Password
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPasswordMode('manual')}
+                        className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider border ${
+                          passwordMode === 'manual'
+                            ? 'bg-[#FF0000] border-[#FF0000] text-white'
+                            : 'bg-[#0F0F0F] border-[#292929] text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        Set Password Manually
+                      </button>
+                    </div>
+                  </div>
+
+                  {passwordMode === 'auto' ? (
+                    <p className="text-xs text-zinc-400">
+                      A strong temporary password will be auto-generated securely on creation for new accounts (existing accounts keep their current password).
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-zinc-400">
+                          Minimum 12 characters with uppercase, lowercase, and a number or symbol (used only for new accounts).
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          className="text-[10px] font-bold uppercase text-zinc-300 hover:text-white inline-flex items-center gap-1"
+                        >
+                          {showPassword ? (
+                            <>
+                              <EyeOff className="w-3 h-3" /> Hide
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="w-3 h-3" /> Show
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                            Password *
+                          </label>
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={12}
+                            value={formManualPassword}
+                            onChange={(e) => setFormManualPassword(e.target.value)}
+                            placeholder="Minimum 12 strong characters"
+                            autoComplete="new-password"
+                            className="w-full px-3 py-2 bg-[#0F0F0F] border border-[#292929] text-sm text-white focus:border-[#FF0000] outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                            Confirm Password *
+                          </label>
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={12}
+                            value={formConfirmPassword}
+                            onChange={(e) => setFormConfirmPassword(e.target.value)}
+                            placeholder="Re-enter password"
+                            autoComplete="new-password"
+                            className="w-full px-3 py-2 bg-[#0F0F0F] border border-[#292929] text-sm text-white focus:border-[#FF0000] outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

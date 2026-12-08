@@ -18,6 +18,7 @@ import { Match } from '../src/types';
 import {
   classifyMatchBucket,
   getEligibleOfficialsForMatch,
+  validateStrongOfficialPassword,
 } from '../src/utils/officialEligibility';
 
 beforeAll(() => {
@@ -286,6 +287,11 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
     expect(panel).toContain('UNASSIGNED MATCHES');
     expect(panel).toContain('LIVE MATCHES');
     expect(panel).toContain('CREATE LOGIN');
+    expect(panel).toContain('Auto-Generate Password');
+    expect(panel).toContain('Set Password Manually');
+    expect(panel).toContain('Confirm Password');
+    expect(panel).toContain('Retry Provisioning');
+    expect(panel).toContain('Generated Temporary Password (Shown Once');
     // Ensure manual Supabase Auth UUID input and Dashboard-first instruction are removed from UI
     expect(panel).not.toContain('Supabase Auth User UUID');
     expect(panel).not.toContain('Link Existing Auth UUID');
@@ -301,11 +307,70 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
     expect(edgeFn).toContain('findAuthUserByEmail');
     expect(edgeFn).toContain('auth.admin.createUser');
     expect(edgeFn).toContain('generateSecureTemporaryPassword');
+    expect(edgeFn).toContain('isStrongManualPassword');
+    expect(edgeFn).toContain('SCHEMA_NOT_READY');
+    expect(edgeFn).toContain('can_head_umpire_provision_umpire');
+    expect(edgeFn).toContain('if (sportUpsertErr) throw sportUpsertErr');
     expect(edgeFn).toContain('DUPLICATE_ACCOUNT');
     expect(edgeFn).toContain('!callerProfile.is_active');
     expect(edgeFn).toContain("callerProfile.role === 'chief_referee'");
     expect(edgeFn).toContain("role === 'super_admin'");
     expect(edgeFn).not.toContain('existingAuthUuid');
+  });
+
+  it('validates strong manual passwords (>=12 chars) and forwards manualPassword securely to Edge Function', async () => {
+    expect(validateStrongOfficialPassword('Short1!')).toMatch(/12 characters/i);
+    expect(validateStrongOfficialPassword('alllowercasepassword')).toMatch(/Strong password required/i);
+    expect(validateStrongOfficialPassword('SportXtreme@2026', 'Mismatch@2026')).toMatch(/do not match/i);
+    expect(validateStrongOfficialPassword('SportXtreme@2026', 'SportXtreme@2026')).toBeNull();
+
+    const invokeMock = vi.fn().mockResolvedValueOnce({
+      data: {
+        success: true,
+        officialId: 'auth-uuid-manual-1',
+        created: true,
+        existedInAuth: false,
+        temporaryPassword: 'SportXtreme@2026',
+        recoveryNote: null,
+      },
+      error: null,
+    });
+    const bootstrapSpy = vi
+      .spyOn(SupabaseDataService, 'bootstrapLiveChampionship')
+      .mockResolvedValue(undefined as never);
+    const cacheSpy = vi
+      .spyOn(SupabaseDataService as unknown as { ensureEventCodeCache: () => Promise<void> }, 'ensureEventCodeCache')
+      .mockResolvedValue(undefined);
+    const clientSpy = vi
+      .spyOn(supabaseLib, 'requireSupabaseClient')
+      .mockReturnValue({
+        functions: { invoke: invokeMock },
+      } as unknown as ReturnType<typeof supabaseLib.requireSupabaseClient>);
+
+    try {
+      const res = await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
+        displayName: 'Manual Pass Umpire',
+        email: 'manual.umpire@sportxtreme.in',
+        role: 'umpire',
+        assignedSportIds: ['badminton'],
+        isActive: true,
+        manualPassword: 'SportXtreme@2026',
+      });
+      expect(res.created).toBe(true);
+      expect(res.temporaryPassword).toBe('SportXtreme@2026');
+      expect(invokeMock).toHaveBeenCalledWith(
+        'admin-provision-official',
+        expect.objectContaining({
+          body: expect.objectContaining({
+            manualPassword: 'SportXtreme@2026',
+          }),
+        })
+      );
+    } finally {
+      clientSpy.mockRestore();
+      bootstrapSpy.mockRestore();
+      cacheSpy.mockRestore();
+    }
   });
 
   it('invokes automatic provisioning Edge Function for temp-password creation, existing user linking, duplicate emails, and unauthorized errors cleanly', async () => {

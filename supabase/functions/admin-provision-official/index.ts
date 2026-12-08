@@ -32,6 +32,16 @@ interface ProvisionPayload {
   assignedCategoryIds?: string[];
   isActive?: boolean;
   headUmpireBySport?: Record<string, string>;
+  manualPassword?: string;
+}
+
+function isStrongManualPassword(pw: string): boolean {
+  return (
+    pw.length >= 12 &&
+    /[A-Z]/.test(pw) &&
+    /[a-z]/.test(pw) &&
+    /[0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pw)
+  );
 }
 
 function generateSecureTemporaryPassword(length = 14): string {
@@ -202,12 +212,20 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      // Cross-verify against PostgreSQL DB policy function when migration 013 is applied
+      // Cross-verify against PostgreSQL DB policy function & ensure migration 013 exists BEFORE Auth mutations
       const { data: dbAllowed, error: dbRpcErr } = await callerClient.rpc(
         'can_head_umpire_provision_umpire',
         { p_sport_ids: sportIds }
       );
-      if (!dbRpcErr && dbAllowed === false) {
+      if (dbRpcErr) {
+        return new Response(
+          JSON.stringify({
+            error: `SCHEMA_NOT_READY: Required function can_head_umpire_provision_umpire missing or invalid (${dbRpcErr.message}). Apply pending SQL migrations 012 and 013 first.`,
+          }),
+          { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      if (dbAllowed === false) {
         return new Response(
           JSON.stringify({
             error: 'UNAUTHORIZED: Database guard rejected sport-scoped Head Umpire provisioning.',
@@ -220,6 +238,58 @@ Deno.serve(async (req: Request) => {
         JSON.stringify({ error: 'VALIDATION_FAILED: Assign at least one sport for officiating accounts.' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
+    } else {
+      // Preflight migration 013 DB policy function for admins too BEFORE creating any Auth user
+      const { error: dbRpcErr } = await callerClient.rpc('can_head_umpire_provision_umpire', {
+        p_sport_ids: sportIds.length > 0 ? sportIds : ['badminton'],
+      });
+      if (dbRpcErr) {
+        return new Response(
+          JSON.stringify({
+            error: `SCHEMA_NOT_READY: Required migration 013 DB function unavailable (${dbRpcErr.message}). Apply pending SQL migrations before creating logins.`,
+          }),
+          { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
+    // Validate required database schema columns & tables BEFORE creating any Auth user
+    const [profileSchemaCheck, teamSchemaCheck] = await Promise.all([
+      adminClient
+        .from('profiles')
+        .select('id, phone_number, must_change_password, is_active')
+        .limit(1),
+      adminClient
+        .from('head_umpire_team_assignments')
+        .select('id')
+        .limit(1),
+    ]);
+    if (profileSchemaCheck.error) {
+      return new Response(
+        JSON.stringify({
+          error: `SCHEMA_NOT_READY: profiles schema missing required columns (${profileSchemaCheck.error.message}). Apply migrations 012 and 013 first.`,
+        }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+    if (teamSchemaCheck.error) {
+      return new Response(
+        JSON.stringify({
+          error: `SCHEMA_NOT_READY: head_umpire_team_assignments table missing (${teamSchemaCheck.error.message}). Apply migration 012 first.`,
+        }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const providedManual = typeof body.manualPassword === 'string' ? body.manualPassword : '';
+    if (providedManual.length > 0 && !isStrongManualPassword(providedManual)) {
+      return new Response(
+        JSON.stringify({
+          error:
+            'VALIDATION_FAILED: Manual password must be at least 12 characters and include uppercase, lowercase, and a number or symbol.',
+        }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
     let targetUserId = (await findAuthUserByEmail(adminClient, cleanEmail)) || '';
@@ -228,10 +298,11 @@ Deno.serve(async (req: Request) => {
     let temporaryPassword: string | null = null;
 
     if (!targetUserId) {
-      const generatedPassword = generateSecureTemporaryPassword(14);
+      const chosenPassword =
+        providedManual.length > 0 ? providedManual : generateSecureTemporaryPassword(14);
       const { data: createRes, error: createErr } = await adminClient.auth.admin.createUser({
         email: cleanEmail,
-        password: generatedPassword,
+        password: chosenPassword,
         email_confirm: true,
         user_metadata: {
           display_name: cleanName,
@@ -252,7 +323,8 @@ Deno.serve(async (req: Request) => {
       } else {
         targetUserId = createRes.user.id;
         created = true;
-        temporaryPassword = generatedPassword;
+        // Return auto-generated temporary password once; never echo manual plaintext password back unnecessarily
+        temporaryPassword = providedManual.length > 0 ? null : chosenPassword;
       }
     }
 
@@ -318,7 +390,7 @@ Deno.serve(async (req: Request) => {
     if (callerProfile.role === 'chief_referee') {
       // Preserve umpire's other sports outside this Head Umpire's scope; activate caller's authorized sports
       for (const sid of sportIds) {
-        await adminClient.from('umpire_sport_assignments').upsert(
+        const { error: sportUpsertErr } = await adminClient.from('umpire_sport_assignments').upsert(
           {
             official_user_id: targetUserId,
             sport_id: sid,
@@ -328,15 +400,17 @@ Deno.serve(async (req: Request) => {
           },
           { onConflict: 'official_user_id,sport_id' }
         );
+        if (sportUpsertErr) throw sportUpsertErr;
       }
     } else {
-      await adminClient
+      const { error: sportClearErr } = await adminClient
         .from('umpire_sport_assignments')
         .update({ is_active: false, updated_at: new Date().toISOString() })
         .eq('official_user_id', targetUserId);
+      if (sportClearErr) throw sportClearErr;
 
       for (const sid of sportIds) {
-        await adminClient.from('umpire_sport_assignments').upsert(
+        const { error: sportUpsertErr } = await adminClient.from('umpire_sport_assignments').upsert(
           {
             official_user_id: targetUserId,
             sport_id: sid,
@@ -346,14 +420,16 @@ Deno.serve(async (req: Request) => {
           },
           { onConflict: 'official_user_id,sport_id' }
         );
+        if (sportUpsertErr) throw sportUpsertErr;
       }
     }
 
     if (callerProfile.role !== 'chief_referee') {
-      await adminClient
+      const { error: catClearErr } = await adminClient
         .from('umpire_category_assignments')
         .update({ is_active: false })
         .eq('official_user_id', targetUserId);
+      if (catClearErr) throw catClearErr;
     }
 
     if (categoryIds.length > 0) {
@@ -362,23 +438,25 @@ Deno.serve(async (req: Request) => {
       const eventRows: Array<{ id: string; sport_id: string }> = [];
 
       if (uuidCategories.length > 0) {
-        const { data } = await adminClient
+        const { data, error: uuidCatErr } = await adminClient
           .from('sport_events')
           .select('id, sport_id')
           .in('id', uuidCategories);
+        if (uuidCatErr) throw uuidCatErr;
         if (data) eventRows.push(...data);
       }
       if (codeCategories.length > 0) {
-        const { data } = await adminClient
+        const { data, error: codeCatErr } = await adminClient
           .from('sport_events')
           .select('id, sport_id')
           .in('code', codeCategories);
+        if (codeCatErr) throw codeCatErr;
         if (data) eventRows.push(...data);
       }
 
       for (const ev of eventRows) {
         if (!sportIds.includes(ev.sport_id)) continue;
-        await adminClient.from('umpire_category_assignments').upsert(
+        const { error: catUpsertErr } = await adminClient.from('umpire_category_assignments').upsert(
           {
             official_user_id: targetUserId,
             sport_id: ev.sport_id,
@@ -388,13 +466,14 @@ Deno.serve(async (req: Request) => {
           },
           { onConflict: 'official_user_id,event_id' }
         );
+        if (catUpsertErr) throw catUpsertErr;
       }
     }
 
     if (callerProfile.role === 'chief_referee') {
       // Automatically link newly created/assigned umpire under the creating Head Umpire
       for (const sid of sportIds) {
-        await adminClient.from('head_umpire_team_assignments').upsert(
+        const { error: teamUpsertErr } = await adminClient.from('head_umpire_team_assignments').upsert(
           {
             head_umpire_user_id: callerProfile.id,
             umpire_user_id: targetUserId,
@@ -405,11 +484,12 @@ Deno.serve(async (req: Request) => {
           },
           { onConflict: 'umpire_user_id,sport_id' }
         );
+        if (teamUpsertErr) throw teamUpsertErr;
       }
     } else if (body.headUmpireBySport && ['umpire', 'referee', 'timekeeper', 'scorer'].includes(role)) {
       for (const [sid, headId] of Object.entries(body.headUmpireBySport)) {
         if (!sportIds.includes(sid) || !headId) continue;
-        await adminClient.from('head_umpire_team_assignments').upsert(
+        const { error: teamUpsertErr } = await adminClient.from('head_umpire_team_assignments').upsert(
           {
             head_umpire_user_id: headId,
             umpire_user_id: targetUserId,
@@ -420,11 +500,12 @@ Deno.serve(async (req: Request) => {
           },
           { onConflict: 'umpire_user_id,sport_id' }
         );
+        if (teamUpsertErr) throw teamUpsertErr;
       }
     }
 
     // Never store temporaryPassword or any secret in audit_logs
-    await adminClient.from('audit_logs').insert({
+    const { error: auditErr } = await adminClient.from('audit_logs').insert({
       actor_id: callerProfile.id,
       action: created ? 'create_official_login' : 'link_existing_official',
       entity_type: 'profiles',
@@ -435,8 +516,10 @@ Deno.serve(async (req: Request) => {
         sports: sportIds,
         created,
         existedInAuth,
+        recoveredPartialProfile: existedInAuth && !existingProfile,
       },
     });
+    if (auditErr) throw auditErr;
 
     return new Response(
       JSON.stringify({

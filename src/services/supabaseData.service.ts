@@ -1042,6 +1042,7 @@ export class SupabaseDataService {
     assignedCategoryIds?: string[];
     isActive?: boolean;
     headUmpireBySport?: Record<string, string>;
+    manualPassword?: string;
   }): Promise<{
     officialId: string;
     created: boolean;
@@ -1066,6 +1067,7 @@ export class SupabaseDataService {
         assignedCategoryIds: categoryUuids,
         isActive: input.isActive !== false,
         headUmpireBySport: input.headUmpireBySport,
+        ...(input.manualPassword ? { manualPassword: input.manualPassword } : {}),
       },
     });
 
@@ -1088,14 +1090,17 @@ export class SupabaseDataService {
     if (data?.error) {
       throw new Error(String(data.error));
     }
+    if (!data?.success || !data?.officialId) {
+      throw new Error('PROVISIONING_INCOMPLETE: Server did not confirm full official provisioning.');
+    }
 
     await this.bootstrapLiveChampionship();
     return {
-      officialId: String(data?.officialId || ''),
-      created: Boolean(data?.created),
-      existedInAuth: Boolean(data?.existedInAuth),
-      temporaryPassword: data?.temporaryPassword ? String(data.temporaryPassword) : null,
-      recoveryNote: data?.recoveryNote ? String(data.recoveryNote) : null,
+      officialId: String(data.officialId),
+      created: Boolean(data.created),
+      existedInAuth: Boolean(data.existedInAuth),
+      temporaryPassword: data.temporaryPassword ? String(data.temporaryPassword) : null,
+      recoveryNote: data.recoveryNote ? String(data.recoveryNote) : null,
     };
   }
 
