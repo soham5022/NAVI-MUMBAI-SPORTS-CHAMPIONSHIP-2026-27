@@ -25,6 +25,18 @@ import {
 import { OfficialRole } from '../types/database.types';
 import { AuthService, OfficialUser } from './auth.service';
 import { ValidatedRegistration } from './registration/registration.types';
+import {
+  formatChampionshipTime,
+  formatChampionshipTimelineTime,
+} from '../utils/championshipDateTime';
+
+export interface HeadUmpireTeamLink {
+  id: string;
+  headUmpireUserId: string;
+  umpireUserId: string;
+  sportId: string;
+  isActive: boolean;
+}
 
 export interface LiveHydratedPayload {
   championshipId: string;
@@ -32,6 +44,7 @@ export interface LiveHydratedPayload {
   brackets: Record<string, KnockoutBracket>;
   categoryRuleConfigs: Record<string, CategoryRuleConfig>;
   officials: OfficialUser[];
+  headUmpireTeamAssignments: HeadUmpireTeamLink[];
   players: Player[];
   teams: Team[];
   announcements: Announcement[];
@@ -49,15 +62,25 @@ type HydratorHook = {
   setLiveError: (msg: string) => void;
   setLiveHydratedState: (payload: LiveHydratedPayload) => void;
   upsertLiveMatch: (match: Match) => void;
+  setLiveOfficials: (officials: OfficialUser[], teamLinks?: HeadUmpireTeamLink[]) => void;
 };
 
 let storeHook: HydratorHook | null = null;
 let cachedEventUuidByCode: Record<string, string> = {};
 let cachedEventCodeByUuid: Record<string, string> = {};
 let cachedChampionshipId: string = DEFAULT_CHAMPIONSHIP_ID;
+let bootstrapSeq = 0;
+const inFlightMatchRefreshes = new Map<string, Promise<Match | null>>();
+const queuedMatchRefreshes = new Set<string>();
+let officialsRefreshInFlight: Promise<OfficialUser[]> | null = null;
 
 export const registerLiveStoreHook = (hook: HydratorHook): void => {
   storeHook = hook;
+  AuthService.registerSessionHydrationHook(async () => {
+    if (isLiveMode()) {
+      await SupabaseDataService.bootstrapLiveChampionship();
+    }
+  });
 };
 
 const toUiMatchStatus = (dbStatus?: string): MatchStatus => {
@@ -133,11 +156,7 @@ const buildMatchFromRows = (
     scoreState: rawScoreState,
     scoreHistory: (scoreEventRows || []).slice(0, 40).map((ev) => ({
       id: ev.id,
-      timestamp: new Date(ev.event_timestamp).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      }),
+      timestamp: formatChampionshipTimelineTime(ev.event_timestamp),
       actor: ev.updated_by || 'Official',
       description: ev.correction_reason || ev.new_score_state?.lastActionSummary || ev.event_type,
       scoreSnapshot: {
@@ -149,7 +168,7 @@ const buildMatchFromRows = (
     winnerId: mRow.winner_participant_id || resultRow?.winner_participant_id || undefined,
     assignedOfficialId: assignmentRow?.official_user_id || '',
     lastUpdated: scoreRow?.updated_at
-      ? new Date(scoreRow.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      ? formatChampionshipTime(scoreRow.updated_at, true)
       : 'Synced',
     isFeatured: Boolean(mRow.is_featured),
     featuredRank: mRow.featured_rank ?? null,
@@ -189,6 +208,7 @@ export class SupabaseDataService {
       throw new Error('MODE_ERROR: bootstrapLiveChampionship called outside Live Mode.');
     }
 
+    const currentSeq = ++bootstrapSeq;
     storeHook?.setLiveLoading();
     const supabase = requireSupabaseClient();
 
@@ -411,12 +431,14 @@ export class SupabaseDataService {
 
       // Load Officials directory + Audit logs ONLY when authenticated
       let officials: OfficialUser[] = [];
+      let headUmpireTeamAssignments: HeadUmpireTeamLink[] = [];
       let auditLogs: AuditLogEntry[] = [];
       if (authUserRes.data?.user) {
-        const [profRes, usaRes, ucaRes, auditRes] = await Promise.all([
+        const [profRes, usaRes, ucaRes, teamAssignRes, auditRes] = await Promise.all([
           supabase.from('profiles').select('*'),
           supabase.from('umpire_sport_assignments').select('*').eq('is_active', true),
           supabase.from('umpire_category_assignments').select('*').eq('is_active', true),
+          supabase.from('head_umpire_team_assignments').select('*').eq('is_active', true),
           supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(100),
         ]);
 
@@ -441,15 +463,31 @@ export class SupabaseDataService {
           matchMap.set(a.official_user_id, arr);
         });
 
+        const reportingMap = new Map<string, Record<string, string>>();
+        headUmpireTeamAssignments = (teamAssignRes.data || []).map((t: any) => {
+          const rec = reportingMap.get(t.umpire_user_id) || {};
+          rec[t.sport_id] = t.head_umpire_user_id;
+          reportingMap.set(t.umpire_user_id, rec);
+          return {
+            id: t.id,
+            headUmpireUserId: t.head_umpire_user_id,
+            umpireUserId: t.umpire_user_id,
+            sportId: t.sport_id,
+            isActive: t.is_active !== false,
+          };
+        });
+
         officials = (profRes.data || []).map((p: any) => ({
           id: p.id,
           name: p.display_name,
           email: p.email || '',
+          phoneNumber: p.phone_number || undefined,
           role: p.role,
           federation: p.certified_federation || '',
           assignedSportIds: sportMap.get(p.id) || [],
           assignedCategoryIds: catMap.get(p.id) || [],
           assignedMatchIds: matchMap.get(p.id) || [],
+          reportingHeadUmpireBySport: reportingMap.get(p.id) || {},
           isActive: p.is_active !== false,
         }));
 
@@ -485,6 +523,7 @@ export class SupabaseDataService {
         brackets,
         categoryRuleConfigs,
         officials,
+        headUmpireTeamAssignments,
         players,
         teams,
         announcements,
@@ -497,44 +536,199 @@ export class SupabaseDataService {
         eventCodeByUuid,
       };
 
+      // Ignore out-of-order stale bootstrap responses (e.g., anon fetch resolving after login)
+      if (currentSeq !== bootstrapSeq) {
+        return payload;
+      }
+
+      if (authUserRes.data?.user) {
+        const selfOfficial = officials.find((o) => o.id === authUserRes.data!.user!.id);
+        if (selfOfficial && selfOfficial.isActive !== false) {
+          AuthService.syncLiveOfficialSnapshot(selfOfficial);
+        }
+      }
+
       storeHook?.setLiveHydratedState(payload);
       return payload;
     } catch (err: any) {
-      const msg = err?.message || 'Failed to load live championship state from Supabase PostgreSQL.';
-      storeHook?.setLiveError(msg);
+      if (currentSeq === bootstrapSeq) {
+        const msg = err?.message || 'Failed to load live championship state from Supabase PostgreSQL.';
+        storeHook?.setLiveError(msg);
+      }
       throw err;
     }
   }
 
   /**
-   * Fetches and merges a single match cleanly after realtime update or mutation
+   * Ensures cached event UUID <-> code map is populated before single-match refreshes.
+   */
+  private static async ensureEventCodeCache(): Promise<void> {
+    if (Object.keys(cachedEventCodeByUuid).length > 0) return;
+    const supabase = requireSupabaseClient();
+    const { data } = await supabase.from('sport_events').select('id, code');
+    if (Array.isArray(data)) {
+      const nextUuidByCode: Record<string, string> = {};
+      const nextCodeByUuid: Record<string, string> = {};
+      data.forEach((ev: any) => {
+        const code = ev.code || ev.id;
+        nextUuidByCode[code] = ev.id;
+        nextCodeByUuid[ev.id] = code;
+      });
+      cachedEventUuidByCode = nextUuidByCode;
+      cachedEventCodeByUuid = nextCodeByUuid;
+    }
+  }
+
+  /**
+   * Refreshes real Supabase official profiles + sport/category/match assignments
+   * for Admin/Chief Referee dropdowns and current session state.
+   */
+  public static async refreshOfficialsDirectory(): Promise<OfficialUser[]> {
+    if (!isLiveMode()) return [];
+    if (officialsRefreshInFlight) return officialsRefreshInFlight;
+
+    const supabase = requireSupabaseClient();
+    officialsRefreshInFlight = (async () => {
+      try {
+        await this.ensureEventCodeCache();
+        const { data: userData } = await supabase.auth.getUser();
+        if (!userData?.user) {
+          storeHook?.setLiveOfficials([]);
+          return [];
+        }
+
+        const [profRes, usaRes, ucaRes, assignRes, teamAssignRes] = await Promise.all([
+          supabase.from('profiles').select('*'),
+          supabase.from('umpire_sport_assignments').select('*').eq('is_active', true),
+          supabase.from('umpire_category_assignments').select('*').eq('is_active', true),
+          supabase.from('match_assignments').select('*').eq('is_active', true),
+          supabase.from('head_umpire_team_assignments').select('*').eq('is_active', true),
+        ]);
+
+        const sportMap = new Map<string, string[]>();
+        (usaRes.data || []).forEach((r: any) => {
+          const arr = sportMap.get(r.official_user_id) || [];
+          arr.push(r.sport_id);
+          sportMap.set(r.official_user_id, arr);
+        });
+
+        const catMap = new Map<string, string[]>();
+        (ucaRes.data || []).forEach((r: any) => {
+          const arr = catMap.get(r.official_user_id) || [];
+          arr.push(cachedEventCodeByUuid[r.event_id] || r.event_id);
+          catMap.set(r.official_user_id, arr);
+        });
+
+        const matchMap = new Map<string, string[]>();
+        (assignRes.data || []).forEach((a: any) => {
+          const arr = matchMap.get(a.official_user_id) || [];
+          arr.push(a.match_id);
+          matchMap.set(a.official_user_id, arr);
+        });
+
+        const reportingMap = new Map<string, Record<string, string>>();
+        const teamLinks: HeadUmpireTeamLink[] = (teamAssignRes.data || []).map((t: any) => {
+          const rec = reportingMap.get(t.umpire_user_id) || {};
+          rec[t.sport_id] = t.head_umpire_user_id;
+          reportingMap.set(t.umpire_user_id, rec);
+          return {
+            id: t.id,
+            headUmpireUserId: t.head_umpire_user_id,
+            umpireUserId: t.umpire_user_id,
+            sportId: t.sport_id,
+            isActive: t.is_active !== false,
+          };
+        });
+
+        const officials: OfficialUser[] = (profRes.data || []).map((p: any) => ({
+          id: p.id,
+          name: p.display_name,
+          email: p.email || '',
+          phoneNumber: p.phone_number || undefined,
+          role: p.role,
+          federation: p.certified_federation || '',
+          assignedSportIds: sportMap.get(p.id) || [],
+          assignedCategoryIds: catMap.get(p.id) || [],
+          assignedMatchIds: matchMap.get(p.id) || [],
+          reportingHeadUmpireBySport: reportingMap.get(p.id) || {},
+          isActive: p.is_active !== false,
+        }));
+
+        storeHook?.setLiveOfficials(officials, teamLinks);
+
+        const selfOfficial = officials.find((o) => o.id === userData.user!.id);
+        if (selfOfficial && selfOfficial.isActive !== false) {
+          AuthService.syncLiveOfficialSnapshot(selfOfficial);
+        } else {
+          void AuthService.refreshLiveOfficialProfile();
+        }
+
+        return officials;
+      } finally {
+        officialsRefreshInFlight = null;
+      }
+    })();
+
+    return officialsRefreshInFlight;
+  }
+
+  /**
+   * Fetches and merges a single match cleanly after realtime update or mutation.
+   * Serializes concurrent refreshes for the same matchId to avoid out-of-order overwrites.
    */
   public static async refreshMatchById(matchId: string): Promise<Match | null> {
     if (!isLiveMode()) return null;
-    const supabase = requireSupabaseClient();
 
-    const [mRes, pRes, sRes, evRes, rRes, aRes] = await Promise.all([
-      supabase.from('matches').select('*').eq('id', matchId).maybeSingle(),
-      supabase.from('match_participants').select('*').eq('match_id', matchId),
-      supabase.from('match_scores').select('*').eq('match_id', matchId).maybeSingle(),
-      supabase.from('score_events').select('*').eq('match_id', matchId).order('sequence_number', { ascending: false }).limit(40),
-      supabase.from('match_results').select('*').eq('match_id', matchId).maybeSingle(),
-      supabase.from('match_assignments').select('*').eq('match_id', matchId).eq('is_active', true).maybeSingle(),
-    ]);
+    const existing = inFlightMatchRefreshes.get(matchId);
+    if (existing) {
+      queuedMatchRefreshes.add(matchId);
+      return existing;
+    }
 
-    if (mRes.error || !mRes.data) return null;
+    const runRefresh = async (): Promise<Match | null> => {
+      const supabase = requireSupabaseClient();
+      await this.ensureEventCodeCache();
 
-    const match = buildMatchFromRows(
-      mRes.data,
-      pRes.data || [],
-      sRes.data,
-      aRes.data,
-      rRes.data,
-      evRes.data || [],
-      cachedEventCodeByUuid
-    );
-    storeHook?.upsertLiveMatch(match);
-    return match;
+      const [mRes, pRes, sRes, evRes, rRes, aRes] = await Promise.all([
+        supabase.from('matches').select('*').eq('id', matchId).maybeSingle(),
+        supabase.from('match_participants').select('*').eq('match_id', matchId),
+        supabase.from('match_scores').select('*').eq('match_id', matchId).maybeSingle(),
+        supabase.from('score_events').select('*').eq('match_id', matchId).order('sequence_number', { ascending: false }).limit(40),
+        supabase.from('match_results').select('*').eq('match_id', matchId).maybeSingle(),
+        supabase.from('match_assignments').select('*').eq('match_id', matchId).eq('is_active', true).maybeSingle(),
+      ]);
+
+      if (mRes.error || !mRes.data) return null;
+
+      const match = buildMatchFromRows(
+        mRes.data,
+        pRes.data || [],
+        sRes.data,
+        aRes.data,
+        rRes.data,
+        evRes.data || [],
+        cachedEventCodeByUuid
+      );
+      storeHook?.upsertLiveMatch(match);
+      return match;
+    };
+
+    const promise = (async () => {
+      try {
+        let latest = await runRefresh();
+        while (queuedMatchRefreshes.has(matchId)) {
+          queuedMatchRefreshes.delete(matchId);
+          latest = await runRefresh();
+        }
+        return latest;
+      } finally {
+        inFlightMatchRefreshes.delete(matchId);
+        queuedMatchRefreshes.delete(matchId);
+      }
+    })();
+
+    inFlightMatchRefreshes.set(matchId, promise);
+    return promise;
   }
 
   /**
@@ -558,17 +752,47 @@ export class SupabaseDataService {
     round: string;
     venueId: string;
     courtNumber: string;
-    scheduledTime: string;
+    scheduledTime?: string;
     scoringType: string;
     participant1: { id: string; name: string; clubId: string; isTeam: boolean; seed?: number };
     participant2: { id: string; name: string; clubId: string; isTeam: boolean; seed?: number };
     initialScoreState: any;
-    assignedOfficialId?: string;
+    assignedOfficialId: string;
     bracketNodeId?: string;
-  }): Promise<{ matchId: string; matchCode: string }> {
-    const supabase = requireSupabaseClient();
-    const eventUuid = this.resolveEventUuid(input.categoryId);
+    nextMatchId?: string;
+    nextMatchSlot?: 1 | 2;
+    startNow?: boolean;
+  }): Promise<{
+    matchId: string;
+    matchCode: string;
+    status: string;
+    scheduledStart: string;
+    assignmentId: string;
+    officialUserId: string;
+    officialName: string;
+  }> {
     const officialUuid = this.assertOptionalUuid(input.assignedOfficialId, 'official');
+    if (!officialUuid) {
+      throw new Error(
+        'INVALID_OFFICIAL_ID: An active, eligible umpire must be selected before creating a match.'
+      );
+    }
+
+    const nextMatchUuid = this.assertOptionalUuid(input.nextMatchId, 'match');
+    const scheduledIso =
+      input.scheduledTime && !Number.isNaN(new Date(input.scheduledTime).getTime())
+        ? new Date(input.scheduledTime).toISOString()
+        : null;
+
+    if (!input.startNow && !scheduledIso) {
+      throw new Error(
+        'VALIDATION_FAILED: Separate Match Date and Match Time are required when scheduling a match.'
+      );
+    }
+
+    const supabase = requireSupabaseClient();
+    await this.ensureEventCodeCache();
+    const eventUuid = this.resolveEventUuid(input.categoryId);
 
     const { data, error } = await supabase.rpc('rpc_create_match', {
       p_championship_id: this.getChampionshipId(),
@@ -578,32 +802,74 @@ export class SupabaseDataService {
       p_venue_id: input.venueId,
       p_court_number: input.courtNumber,
       p_round: input.round,
-      p_scheduled_start: new Date(input.scheduledTime).toISOString(),
+      p_scheduled_start: scheduledIso,
       p_scoring_type: input.scoringType,
       p_p1: input.participant1,
       p_p2: input.participant2,
       p_initial_score_state: input.initialScoreState,
       p_official_user_id: officialUuid,
       p_bracket_node_id: input.bracketNodeId || null,
+      p_next_match_id: nextMatchUuid,
+      p_next_match_slot: input.nextMatchSlot ?? null,
       p_is_demo: false,
+      p_start_now: Boolean(input.startNow),
     });
 
     if (error) throw new Error(error.message);
+
+    if (!data?.match_id || !data?.assignment_id || data?.official_user_id !== officialUuid) {
+      throw new Error(
+        'ASSIGNMENT_FAILED: Match assignment confirmation was not returned by PostgreSQL.'
+      );
+    }
+
     await this.bootstrapLiveChampionship();
-    return { matchId: data.match_id, matchCode: data.match_code };
+    return {
+      matchId: data.match_id,
+      matchCode: data.match_code,
+      status: data.status || (input.startNow ? 'live' : 'scheduled'),
+      scheduledStart: data.scheduled_start || scheduledIso || new Date().toISOString(),
+      assignmentId: data.assignment_id,
+      officialUserId: data.official_user_id,
+      officialName: data.official_name || '',
+    };
+  }
+
+  public static async linkMatchToBracketLive(params: {
+    matchId: string;
+    bracketNodeId?: string;
+    nextMatchId?: string;
+    nextMatchSlot?: 1 | 2;
+  }): Promise<void> {
+    const supabase = requireSupabaseClient();
+    const matchUuid = this.assertOptionalUuid(params.matchId, 'match');
+    if (!matchUuid) throw new Error('INVALID_MATCH_ID: Match UUID is required.');
+    const nextMatchUuid = this.assertOptionalUuid(params.nextMatchId, 'next_match');
+
+    const { error } = await supabase.rpc('rpc_link_match_to_bracket', {
+      p_match_id: matchUuid,
+      p_bracket_node_id: params.bracketNodeId || null,
+      p_next_match_id: nextMatchUuid,
+      p_next_match_slot: params.nextMatchSlot ?? null,
+    });
+    if (error) throw new Error(error.message);
+    await this.bootstrapLiveChampionship();
   }
 
   public static async assignUmpireLive(matchId: string, officialUserId: string): Promise<void> {
-    const supabase = requireSupabaseClient();
     const officialUuid = this.assertOptionalUuid(officialUserId, 'official');
     if (!officialUuid) {
       throw new Error('INVALID_OFFICIAL_ID: Official UUID is required.');
     }
-    const { error } = await supabase.rpc('rpc_assign_umpire', {
+    const supabase = requireSupabaseClient();
+    const { data, error } = await supabase.rpc('rpc_assign_umpire', {
       p_match_id: matchId,
       p_official_user_id: officialUuid,
     });
     if (error) throw new Error(error.message);
+    if (!data?.assignment_id || data?.official_user_id !== officialUuid) {
+      throw new Error('ASSIGNMENT_FAILED: Umpire assignment could not be verified in PostgreSQL.');
+    }
     await this.bootstrapLiveChampionship();
   }
 
@@ -718,12 +984,16 @@ export class SupabaseDataService {
     profileId: string;
     name: string;
     email: string;
+    phoneNumber?: string;
     role: OfficialRole;
     federation?: string;
     assignedSportIds: string[];
     assignedCategoryIds?: string[];
+    isActive?: boolean;
+    headUmpireBySport?: Record<string, string>;
   }): Promise<void> {
     const supabase = requireSupabaseClient();
+    await this.ensureEventCodeCache();
     const categoryUuids = (input.assignedCategoryIds || [])
       .map((cid) => this.resolveEventUuid(cid))
       .filter((id) => id.includes('-'));
@@ -736,6 +1006,126 @@ export class SupabaseDataService {
       p_federation: input.federation || 'SPORTXTREME Certified Official',
       p_sport_ids: input.assignedSportIds,
       p_category_ids: categoryUuids,
+      p_phone_number: input.phoneNumber?.trim() || null,
+      p_is_active: input.isActive !== false,
+    });
+    if (error) throw new Error(error.message);
+
+    if (
+      input.headUmpireBySport &&
+      ['umpire', 'referee', 'timekeeper', 'scorer'].includes(input.role)
+    ) {
+      for (const sportId of input.assignedSportIds) {
+        const headId = input.headUmpireBySport[sportId];
+        if (headId) {
+          const { error: linkErr } = await supabase.rpc('rpc_assign_umpire_to_head_umpire', {
+            p_head_umpire_id: headId,
+            p_umpire_id: input.profileId,
+            p_sport_id: sportId,
+            p_is_active: true,
+          });
+          if (linkErr) throw new Error(linkErr.message);
+        }
+      }
+    }
+
+    await this.bootstrapLiveChampionship();
+  }
+
+  public static async inviteOrProvisionOfficialViaEdge(input: {
+    displayName: string;
+    email: string;
+    phoneNumber?: string;
+    role: OfficialRole;
+    federation?: string;
+    assignedSportIds: string[];
+    assignedCategoryIds?: string[];
+    isActive?: boolean;
+    headUmpireBySport?: Record<string, string>;
+    manualPassword?: string;
+  }): Promise<{
+    officialId: string;
+    created: boolean;
+    existedInAuth: boolean;
+    temporaryPassword: string | null;
+    recoveryNote: string | null;
+  }> {
+    const supabase = requireSupabaseClient();
+    await this.ensureEventCodeCache();
+    const categoryUuids = (input.assignedCategoryIds || [])
+      .map((cid) => this.resolveEventUuid(cid))
+      .filter((id) => id.includes('-'));
+
+    const { data, error } = await supabase.functions.invoke('admin-provision-official', {
+      body: {
+        displayName: input.displayName,
+        email: input.email,
+        phoneNumber: input.phoneNumber,
+        role: input.role,
+        federation: input.federation,
+        assignedSportIds: input.assignedSportIds,
+        assignedCategoryIds: categoryUuids,
+        isActive: input.isActive !== false,
+        headUmpireBySport: input.headUmpireBySport,
+        ...(input.manualPassword ? { manualPassword: input.manualPassword } : {}),
+      },
+    });
+
+    if (error) {
+      let parsedMsg = error.message;
+      try {
+        const ctx = (error as { context?: { json?: () => Promise<{ error?: string }> } }).context;
+        if (ctx && typeof ctx.json === 'function') {
+          const payload = await ctx.json();
+          if (payload?.error) parsedMsg = String(payload.error);
+        }
+      } catch {
+        // fallback to default error message
+      }
+      throw new Error(
+        parsedMsg ||
+          'Edge Function provisioning failed. Ensure admin-provision-official is deployed.'
+      );
+    }
+    if (data?.error) {
+      throw new Error(String(data.error));
+    }
+    if (!data?.success || !data?.officialId) {
+      throw new Error('PROVISIONING_INCOMPLETE: Server did not confirm full official provisioning.');
+    }
+
+    await this.bootstrapLiveChampionship();
+    return {
+      officialId: String(data.officialId),
+      created: Boolean(data.created),
+      existedInAuth: Boolean(data.existedInAuth),
+      temporaryPassword: data.temporaryPassword ? String(data.temporaryPassword) : null,
+      recoveryNote: data.recoveryNote ? String(data.recoveryNote) : null,
+    };
+  }
+
+  public static async changeOfficialRoleLive(officialId: string, newRole: OfficialRole): Promise<void> {
+    const supabase = requireSupabaseClient();
+    const { error } = await supabase.rpc('rpc_change_official_role', {
+      p_official_id: officialId,
+      p_new_role: newRole,
+    });
+    if (error) throw new Error(error.message);
+    await this.bootstrapLiveChampionship();
+  }
+
+  public static async assignUmpireToHeadUmpireLive(
+    headUmpireId: string | null,
+    umpireId: string,
+    sportId: string,
+    isActive: boolean = true
+  ): Promise<void> {
+    const supabase = requireSupabaseClient();
+    const { error } = await supabase.rpc('rpc_assign_umpire_to_head_umpire', {
+      p_head_umpire_id: headUmpireId,
+      p_umpire_id: umpireId,
+      p_sport_id: sportId,
+      p_is_active: isActive,
     });
     if (error) throw new Error(error.message);
     await this.bootstrapLiveChampionship();
@@ -858,6 +1248,7 @@ export class SupabaseDataService {
     captainPlayerId?: string;
   }): Promise<void> {
     const supabase = requireSupabaseClient();
+    await this.ensureEventCodeCache();
     const eventUuid = this.resolveEventUuid(input.categoryId);
     const { data: teamRow, error: teamErr } = await supabase
       .from('teams')

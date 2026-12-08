@@ -1,6 +1,7 @@
 import React from 'react';
 import { Match } from '../../types';
 import { formatOvers } from '../../features/scoring/adapters/cricket-scoring';
+import { formatChampionshipTime } from '../../utils/championshipDateTime';
 
 interface SportScoreDisplayProps {
   match: Match;
@@ -20,10 +21,7 @@ export const SportScoreDisplay: React.FC<SportScoreDisplayProps> = ({
           SCHEDULED
         </span>
         <div className="text-xs font-mono font-bold text-white mt-0.5">
-          {new Date(match.scheduledTime).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
+          {formatChampionshipTime(match.scheduledTime, true)}
         </div>
       </div>
     );

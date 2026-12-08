@@ -12,6 +12,7 @@ import { DEMO_ANNOUNCEMENTS } from '../../data/announcements';
 import { MatchCard } from '../../components/scoreboard/MatchCard';
 import { LiveBadge } from '../../components/scoreboard/LiveBadge';
 import { RegistrationModal } from '../../components/common/RegistrationModal';
+import { formatChampionshipDate } from '../../utils/championshipDateTime';
 import {
   Trophy,
   Radio,
@@ -117,17 +118,14 @@ export const Home: React.FC = () => {
                 </Link>
               </div>
 
-              {/* Organizer and Management attribution */}
+              {/* Management attribution */}
               <div className="pt-4 border-t border-[#1F1F1F] flex flex-wrap items-center gap-y-2 gap-x-6 text-xs text-[#71717A] font-sans">
-                <div className="flex items-center gap-2">
-                  <span>Organized by:</span>
-                  <strong className="text-white font-medium">Airoli Sports Association (ASA)</strong>
-                </div>
-                <span className="hidden sm:inline text-[#292929]">|</span>
                 <div className="flex items-center gap-2">
                   <span>Managed by:</span>
                   <strong className="text-white font-medium">SPORTXTREME EVENTS</strong>
                 </div>
+                <span className="hidden sm:inline text-[#292929]">|</span>
+                <span className="text-[#A1A1AA]">THE PLAN BEHIND THE PLAY</span>
               </div>
             </div>
 
@@ -515,10 +513,7 @@ export const Home: React.FC = () => {
                       <div className="flex items-center justify-between sm:justify-end gap-3 text-xs text-[#A1A1AA]">
                         <span className="font-mono text-[#E2E2E2] flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5 text-[#71717A]" />
-                          {new Date(match.scheduledTime).toLocaleDateString([], {
-                            month: 'short',
-                            day: 'numeric',
-                          })}
+                          {formatChampionshipDate(match.scheduledTime)}
                         </span>
                         <Link
                           to={`/matches/${match.id}`}

@@ -26,8 +26,21 @@ export interface DatabaseProfile {
   id: string;
   display_name: string;
   email?: string;
+  phone_number?: string;
   role: OfficialRole;
   certified_federation?: string;
+  is_active: boolean;
+  must_change_password?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HeadUmpireTeamAssignment {
+  id: string;
+  head_umpire_user_id: string;
+  umpire_user_id: string;
+  sport_id: string;
+  assigned_by?: string;
   is_active: boolean;
   created_at: string;
   updated_at: string;

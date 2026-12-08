@@ -30,7 +30,7 @@ import { DEMO_RULEBOOKS } from '../data/rulebooks';
 import { CHAMPIONSHIP_CONFIG } from '../config/championship';
 import { isLiveMode } from '../config/app-mode';
 import { AuthService, DEMO_OFFICIALS, OfficialUser } from '../services/auth.service';
-import { registerLiveStoreHook, LiveHydratedPayload } from '../services/supabaseData.service';
+import { registerLiveStoreHook, LiveHydratedPayload, HeadUmpireTeamLink } from '../services/supabaseData.service';
 import { OfficialRole } from '../types/database.types';
 import { ValidatedRegistration } from '../services/registration/registration.types';
 import { ScoringEngine } from '../features/scoring/engine/scoring-engine';
@@ -62,6 +62,7 @@ interface PersistedPhase2State {
   brackets: Record<string, KnockoutBracket>;
   categoryRuleConfigs: Record<string, CategoryRuleConfig>;
   officials: OfficialUser[];
+  headUmpireTeamAssignments?: HeadUmpireTeamLink[];
   players: Player[];
   teams: Team[];
   announcements: Announcement[];
@@ -84,6 +85,7 @@ interface ChampionshipStoreState {
   brackets: Record<string, KnockoutBracket>;
   categoryRuleConfigs: Record<string, CategoryRuleConfig>;
   officials: OfficialUser[];
+  headUmpireTeamAssignments: HeadUmpireTeamLink[];
   players: Player[];
   teams: Team[];
   announcements: Announcement[];
@@ -206,27 +208,59 @@ interface ChampionshipStoreState {
     courtNumber?: string,
     actor?: string
   ) => void;
+  linkMatchToBracket: (
+    matchId: string,
+    bracketNodeId?: string,
+    nextMatchId?: string,
+    nextMatchSlot?: 'p1' | 'p2',
+    actor?: string
+  ) => void;
   cancelMatch: (matchId: string, reason: string, actor?: string) => void;
   assignOfficialToMatch: (matchId: string, officialId: string, actor?: string) => void;
   createOfficial: (
     input: {
       name: string;
       email: string;
+      phoneNumber?: string;
       role: OfficialRole;
       federation?: string;
       assignedSportIds: string[];
       assignedCategoryIds?: string[];
+      isActive?: boolean;
+      headUmpireBySport?: Record<string, string>;
     },
     actor?: string
   ) => OfficialUser;
+  updateOfficialDetails: (
+    officialId: string,
+    updates: Partial<
+      Pick<
+        OfficialUser,
+        'name' | 'email' | 'phoneNumber' | 'federation' | 'assignedSportIds' | 'assignedCategoryIds' | 'isActive'
+      >
+    >,
+    actor?: string
+  ) => void;
   updateOfficialAssignments: (
     officialId: string,
     updates: Partial<
       Pick<
         OfficialUser,
-        'assignedSportIds' | 'assignedCategoryIds' | 'assignedMatchIds' | 'isActive' | 'role' | 'federation'
+        'assignedSportIds' | 'assignedCategoryIds' | 'assignedMatchIds' | 'isActive' | 'role' | 'federation' | 'phoneNumber'
       >
     >,
+    actor?: string
+  ) => void;
+  changeOfficialRole: (
+    officialId: string,
+    newRole: OfficialRole,
+    actor?: string,
+    actorRole?: OfficialRole
+  ) => void;
+  assignUmpireToHeadUmpire: (
+    umpireId: string,
+    sportId: string,
+    headUmpireId: string | null,
     actor?: string
   ) => void;
   toggleOfficialActive: (officialId: string, actor?: string) => void;
@@ -271,6 +305,7 @@ interface ChampionshipStoreState {
   setLiveError: (msg: string) => void;
   setLiveHydratedState: (payload: LiveHydratedPayload) => void;
   upsertLiveMatch: (match: Match) => void;
+  setLiveOfficials: (officials: OfficialUser[], teamLinks?: HeadUmpireTeamLink[]) => void;
 }
 
 function prependAuditEntry(
@@ -353,6 +388,7 @@ function buildSeedState(): PersistedPhase2State {
       assignedCategoryIds: [...(o.assignedCategoryIds || [])],
       assignedMatchIds: [...o.assignedMatchIds],
     })),
+    headUmpireTeamAssignments: [],
     players: DEMO_PLAYERS,
     teams: DEMO_TEAMS,
     announcements: DEMO_ANNOUNCEMENTS,
@@ -384,6 +420,7 @@ function buildEmptyLiveState(): PersistedPhase2State {
     brackets: {},
     categoryRuleConfigs,
     officials: [],
+    headUmpireTeamAssignments: [],
     players: [],
     teams: [],
     announcements: [],
@@ -411,6 +448,7 @@ function loadInitialState(): PersistedPhase2State {
           brackets: parsed.brackets,
           categoryRuleConfigs: parsed.categoryRuleConfigs || fallback.categoryRuleConfigs,
           officials: Array.isArray(parsed.officials) && parsed.officials.length > 0 ? parsed.officials : fallback.officials,
+          headUmpireTeamAssignments: Array.isArray(parsed.headUmpireTeamAssignments) ? parsed.headUmpireTeamAssignments : [],
           players: Array.isArray(parsed.players) ? parsed.players : fallback.players,
           teams: Array.isArray(parsed.teams) ? parsed.teams : fallback.teams,
           announcements: Array.isArray(parsed.announcements) ? parsed.announcements : fallback.announcements,
@@ -549,6 +587,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
             brackets: payload.brackets || get().brackets,
             categoryRuleConfigs: payload.categoryRuleConfigs || get().categoryRuleConfigs,
             officials: payload.officials || get().officials,
+            headUmpireTeamAssignments: payload.headUmpireTeamAssignments || get().headUmpireTeamAssignments,
             players: payload.players || get().players,
             teams: payload.teams || get().teams,
             announcements: payload.announcements || get().announcements,
@@ -560,7 +599,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
           });
         } else if (type === 'RESET_STATE') {
           const fresh = buildSeedState();
-          set(fresh);
+          set({ ...fresh, headUmpireTeamAssignments: fresh.headUmpireTeamAssignments ?? [] });
         }
       };
     }
@@ -575,6 +614,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
               brackets: fresh.brackets || get().brackets,
               categoryRuleConfigs: fresh.categoryRuleConfigs || get().categoryRuleConfigs,
               officials: fresh.officials || get().officials,
+              headUmpireTeamAssignments: fresh.headUmpireTeamAssignments || get().headUmpireTeamAssignments,
               players: fresh.players || get().players,
               teams: fresh.teams || get().teams,
               announcements: fresh.announcements || get().announcements,
@@ -600,6 +640,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
       brackets: partial.brackets ?? current.brackets,
       categoryRuleConfigs: partial.categoryRuleConfigs ?? current.categoryRuleConfigs,
       officials: partial.officials ?? current.officials,
+      headUmpireTeamAssignments: partial.headUmpireTeamAssignments ?? current.headUmpireTeamAssignments,
       players: partial.players ?? current.players,
       teams: partial.teams ?? current.teams,
       announcements: partial.announcements ?? current.announcements,
@@ -626,6 +667,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
         brackets: payload.brackets,
         categoryRuleConfigs: payload.categoryRuleConfigs,
         officials: payload.officials,
+        headUmpireTeamAssignments: payload.headUmpireTeamAssignments || [],
         players: payload.players,
         teams: payload.teams,
         announcements: payload.announcements,
@@ -645,10 +687,28 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
         const rawNext = exists
           ? state.matches.map((m) => (m.id === match.id ? match : m))
           : [match, ...state.matches];
+        const nextOfficials =
+          state.officials.length > 0
+            ? state.officials.map((off) => {
+                const withoutMatch = off.assignedMatchIds.filter((id) => id !== match.id);
+                if (match.assignedOfficialId && off.id === match.assignedOfficialId) {
+                  return { ...off, assignedMatchIds: [...withoutMatch, match.id] };
+                }
+                return withoutMatch.length !== off.assignedMatchIds.length
+                  ? { ...off, assignedMatchIds: withoutMatch }
+                  : off;
+              })
+            : state.officials;
         return {
           matches: normalizeFeaturedMatches(rawNext, state.championshipSettings.maxFeaturedMatches || 3),
+          officials: nextOfficials,
         };
       }),
+    setLiveOfficials: (officials, teamLinks) =>
+      set((state) => ({
+        officials,
+        headUmpireTeamAssignments: teamLinks ?? state.headUmpireTeamAssignments,
+      })),
   });
 
   const initialSeed = loadInitialState();
@@ -658,6 +718,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
     brackets: initialSeed.brackets,
     categoryRuleConfigs: initialSeed.categoryRuleConfigs,
     officials: initialSeed.officials,
+    headUmpireTeamAssignments: initialSeed.headUmpireTeamAssignments || [],
     players: initialSeed.players,
     teams: initialSeed.teams,
     announcements: initialSeed.announcements,
@@ -686,12 +747,22 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
     addMatch: (match: Match) => {
       set((state) => {
         const updated = [match, ...state.matches];
+        const updatedOfficials = match.assignedOfficialId
+          ? state.officials.map((off) => {
+              if (off.id !== match.assignedOfficialId) return off;
+              const nextMatchIds = off.assignedMatchIds.includes(match.id)
+                ? off.assignedMatchIds
+                : [...off.assignedMatchIds, match.id];
+              return { ...off, assignedMatchIds: nextMatchIds };
+            })
+          : state.officials;
         broadcastAll({
           matches: updated,
           brackets: state.brackets,
           categoryRuleConfigs: state.categoryRuleConfigs,
+          officials: updatedOfficials,
         });
-        return { matches: updated };
+        return { matches: updated, officials: updatedOfficials };
       });
     },
 
@@ -1332,7 +1403,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
         channel.postMessage({ type: 'RESET_STATE' });
       }
       const fresh = buildSeedState();
-      set(fresh);
+      set({ ...fresh, headUmpireTeamAssignments: fresh.headUmpireTeamAssignments ?? [] });
     },
 
     createSimultaneousLiveMatch: (params) => {
@@ -1753,6 +1824,36 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
       });
     },
 
+    linkMatchToBracket: (
+      matchId,
+      bracketNodeId,
+      nextMatchId,
+      nextMatchSlot,
+      actor = 'Master Admin'
+    ) => {
+      set((state) => {
+        const updatedMatches = state.matches.map((m) => {
+          if (m.id !== matchId) return m;
+          return {
+            ...m,
+            bracketNodeId: bracketNodeId || undefined,
+            nextMatchId: nextMatchId || undefined,
+            nextMatchSlot: nextMatchSlot || undefined,
+            lastUpdated: 'Bracket linked just now',
+          };
+        });
+        const nextLogs = prependAuditEntry(state.auditLogs, {
+          actor,
+          action: 'link_match_to_bracket',
+          entityType: 'match',
+          entityId: matchId,
+          summary: `Linked match ${matchId} to bracket node ${bracketNodeId || 'N/A'}.`,
+        });
+        broadcastAll({ matches: updatedMatches, auditLogs: nextLogs });
+        return { matches: updatedMatches, auditLogs: nextLogs };
+      });
+    },
+
     cancelMatch: (matchId, reason, actor = 'Master Admin') => {
       set((state) => {
         const updatedMatches = normalizeFeaturedMatches(
@@ -1831,19 +1932,45 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
     },
 
     createOfficial: (input, actor = 'Master Admin') => {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      const existing = get().officials.find((o) => o.email.toLowerCase() === normalizedEmail);
+      if (existing) {
+        throw new Error(`Duplicate account blocked: ${normalizedEmail} is already registered.`);
+      }
+      const reportingMap =
+        input.role !== 'chief_referee' && input.headUmpireBySport
+          ? Object.fromEntries(
+              Object.entries(input.headUmpireBySport).filter(([sportId, huId]) => Boolean(sportId && huId))
+            )
+          : undefined;
+      const uniqueSuffix = `${Date.now().toString().slice(-5)}-${Math.random().toString(36).slice(2, 6)}`;
       const newOfficial: OfficialUser = {
-        id: `off-${Date.now().toString().slice(-5)}`,
+        id: `off-${uniqueSuffix}`,
         name: input.name.trim(),
-        email: input.email.trim().toLowerCase(),
+        email: normalizedEmail,
+        phoneNumber: input.phoneNumber?.trim() || undefined,
         role: input.role,
         federation: input.federation?.trim() || 'SPORTXTREME Certified Official',
         assignedSportIds: Array.from(new Set(input.assignedSportIds)),
         assignedCategoryIds: input.assignedCategoryIds || [],
         assignedMatchIds: [],
-        isActive: true,
+        isActive: input.isActive !== undefined ? input.isActive : true,
+        ...(reportingMap && Object.keys(reportingMap).length > 0
+          ? { reportingHeadUmpireBySport: reportingMap }
+          : {}),
       };
       set((state) => {
         const updatedOfficials = [...state.officials, newOfficial];
+        const newLinks: HeadUmpireTeamLink[] = reportingMap
+          ? Object.entries(reportingMap).map(([sportId, headUmpireUserId]) => ({
+              id: `team-${newOfficial.id}-${sportId}`,
+              headUmpireUserId,
+              umpireUserId: newOfficial.id,
+              sportId,
+              isActive: true,
+            }))
+          : [];
+        const updatedLinks = [...state.headUmpireTeamAssignments, ...newLinks];
         const nextLogs = prependAuditEntry(state.auditLogs, {
           actor,
           action: 'create_official',
@@ -1852,10 +1979,89 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
           summary: `Provisioned official ${newOfficial.name} (${newOfficial.role}) for ${(newOfficial.assignedSportIds || []).join(', ') || 'unassigned'}.`,
         });
 
-        broadcastAll({ officials: updatedOfficials, auditLogs: nextLogs });
-        return { officials: updatedOfficials, auditLogs: nextLogs };
+        broadcastAll({
+          officials: updatedOfficials,
+          headUmpireTeamAssignments: updatedLinks,
+          auditLogs: nextLogs,
+        });
+        return {
+          officials: updatedOfficials,
+          headUmpireTeamAssignments: updatedLinks,
+          auditLogs: nextLogs,
+        };
       });
       return newOfficial;
+    },
+
+    updateOfficialDetails: (officialId, updates, actor = 'Master Admin') => {
+      if (updates.email) {
+        const normalizedEmail = updates.email.trim().toLowerCase();
+        const clash = get().officials.find(
+          (o) => o.id !== officialId && o.email.toLowerCase() === normalizedEmail
+        );
+        if (clash) {
+          throw new Error(`Duplicate account blocked: ${normalizedEmail} belongs to another official.`);
+        }
+      }
+      set((state) => {
+        const target = state.officials.find((o) => o.id === officialId);
+        if (!target) return state;
+        const nextSports = updates.assignedSportIds
+          ? Array.from(new Set(updates.assignedSportIds))
+          : target.assignedSportIds;
+        const cleanedReporting = target.reportingHeadUmpireBySport
+          ? Object.fromEntries(
+              Object.entries(target.reportingHeadUmpireBySport).filter(([sportId]) =>
+                (nextSports || []).includes(sportId)
+              )
+            )
+          : undefined;
+        const updatedOfficials = state.officials.map((o) => {
+          if (o.id !== officialId) return o;
+          return {
+            ...o,
+            ...(updates.name !== undefined ? { name: updates.name.trim() } : {}),
+            ...(updates.email !== undefined ? { email: updates.email.trim().toLowerCase() } : {}),
+            ...(updates.phoneNumber !== undefined
+              ? { phoneNumber: updates.phoneNumber.trim() || undefined }
+              : {}),
+            ...(updates.federation !== undefined ? { federation: updates.federation.trim() } : {}),
+            ...(updates.assignedSportIds !== undefined ? { assignedSportIds: nextSports } : {}),
+            ...(updates.assignedCategoryIds !== undefined
+              ? { assignedCategoryIds: updates.assignedCategoryIds }
+              : {}),
+            ...(updates.isActive !== undefined && o.role !== 'super_admin'
+              ? { isActive: updates.isActive }
+              : {}),
+            ...(updates.assignedSportIds !== undefined
+              ? { reportingHeadUmpireBySport: cleanedReporting }
+              : {}),
+          };
+        });
+        const updatedLinks = updates.assignedSportIds
+          ? state.headUmpireTeamAssignments.filter(
+              (link) => link.umpireUserId !== officialId || (nextSports || []).includes(link.sportId)
+            )
+          : state.headUmpireTeamAssignments;
+        const nextLogs = prependAuditEntry(state.auditLogs, {
+          actor,
+          action: 'update_official_details',
+          entityType: 'official',
+          entityId: officialId,
+          summary: `Updated details and sport/category eligibility for ${updates.name || target.name}.`,
+        });
+
+        broadcastAll({
+          officials: updatedOfficials,
+          headUmpireTeamAssignments: updatedLinks,
+          auditLogs: nextLogs,
+        });
+        return {
+          officials: updatedOfficials,
+          headUmpireTeamAssignments: updatedLinks,
+          auditLogs: nextLogs,
+        };
+      });
     },
 
     updateOfficialAssignments: (officialId, updates, actor = 'Master Admin') => {
@@ -1874,6 +2080,113 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
 
         broadcastAll({ officials: updatedOfficials, auditLogs: nextLogs });
         return { officials: updatedOfficials, auditLogs: nextLogs };
+      });
+    },
+
+    changeOfficialRole: (officialId, newRole, actor = 'Master Admin', actorRole = 'super_admin') => {
+      if (actorRole !== 'super_admin' && actorRole !== 'admin') {
+        throw new Error('Unauthorized: only Master Admin or SPORTXTREME Admin can change roles.');
+      }
+      if (newRole === 'super_admin' && actorRole !== 'super_admin') {
+        throw new Error('Forbidden: SPORTXTREME Admin cannot promote an account to super_admin.');
+      }
+      const target = get().officials.find((o) => o.id === officialId);
+      if (!target) {
+        throw new Error('Target official not found.');
+      }
+      if (target.role === 'super_admin') {
+        throw new Error('Protected account: super_admin role cannot be modified here.');
+      }
+      if (newRole === 'super_admin') {
+        throw new Error('Promotion to super_admin is restricted.');
+      }
+      set((state) => {
+        const updatedOfficials = state.officials.map((o) =>
+          o.id === officialId ? { ...o, role: newRole } : o
+        );
+        const nextLogs = prependAuditEntry(state.auditLogs, {
+          actor,
+          action: 'change_official_role',
+          entityType: 'official',
+          entityId: officialId,
+          summary: `Changed operational role of ${target.name} from ${target.role} to ${newRole}.`,
+        });
+        broadcastAll({ officials: updatedOfficials, auditLogs: nextLogs });
+        return { officials: updatedOfficials, auditLogs: nextLogs };
+      });
+    },
+
+    assignUmpireToHeadUmpire: (umpireId, sportId, headUmpireId, actor = 'Master Admin') => {
+      const stateSnapshot = get();
+      const umpire = stateSnapshot.officials.find((o) => o.id === umpireId);
+      if (!umpire) {
+        throw new Error('Target umpire not found.');
+      }
+      if (headUmpireId) {
+        const headUmpire = stateSnapshot.officials.find((o) => o.id === headUmpireId);
+        if (!headUmpire || headUmpire.isActive === false) {
+          throw new Error('Selected Head Umpire is inactive or not found.');
+        }
+        if (
+          headUmpire.role !== 'chief_referee' &&
+          headUmpire.role !== 'admin' &&
+          headUmpire.role !== 'super_admin'
+        ) {
+          throw new Error('Selected supervisor must have Head Umpire role.');
+        }
+        if (
+          headUmpire.role === 'chief_referee' &&
+          !(headUmpire.assignedSportIds || []).includes(sportId)
+        ) {
+          throw new Error(`Head Umpire ${headUmpire.name} is not assigned to supervise ${sportId}.`);
+        }
+      }
+      set((state) => {
+        const filteredLinks = state.headUmpireTeamAssignments.filter(
+          (l) => !(l.umpireUserId === umpireId && l.sportId === sportId)
+        );
+        const updatedLinks = headUmpireId
+          ? [
+              ...filteredLinks,
+              {
+                id: `team-${umpireId}-${sportId}`,
+                headUmpireUserId: headUmpireId,
+                umpireUserId: umpireId,
+                sportId,
+                isActive: true,
+              },
+            ]
+          : filteredLinks;
+        const updatedOfficials = state.officials.map((o) => {
+          if (o.id !== umpireId) return o;
+          const nextMap = { ...(o.reportingHeadUmpireBySport || {}) };
+          if (headUmpireId) {
+            nextMap[sportId] = headUmpireId;
+          } else {
+            delete nextMap[sportId];
+          }
+          return { ...o, reportingHeadUmpireBySport: nextMap };
+        });
+        const headName = headUmpireId
+          ? state.officials.find((o) => o.id === headUmpireId)?.name || headUmpireId
+          : 'Unassigned';
+        const nextLogs = prependAuditEntry(state.auditLogs, {
+          actor,
+          action: 'assign_umpire_to_head_umpire',
+          entityType: 'official',
+          entityId: umpireId,
+          summary: `Assigned umpire ${umpire.name} (${sportId}) to report to Head Umpire ${headName}.`,
+        });
+        broadcastAll({
+          officials: updatedOfficials,
+          headUmpireTeamAssignments: updatedLinks,
+          auditLogs: nextLogs,
+        });
+        return {
+          officials: updatedOfficials,
+          headUmpireTeamAssignments: updatedLinks,
+          auditLogs: nextLogs,
+        };
       });
     },
 
@@ -2317,6 +2630,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
         brackets: payload.brackets,
         categoryRuleConfigs: payload.categoryRuleConfigs,
         officials: payload.officials,
+        headUmpireTeamAssignments: payload.headUmpireTeamAssignments || [],
         players: payload.players,
         teams: payload.teams,
         announcements: payload.announcements,
@@ -2336,9 +2650,27 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
         const rawNext = exists
           ? state.matches.map((m) => (m.id === match.id ? match : m))
           : [match, ...state.matches];
+        const nextOfficials =
+          state.officials.length > 0
+            ? state.officials.map((off) => {
+                const withoutMatch = off.assignedMatchIds.filter((id) => id !== match.id);
+                if (match.assignedOfficialId && off.id === match.assignedOfficialId) {
+                  return { ...off, assignedMatchIds: [...withoutMatch, match.id] };
+                }
+                return withoutMatch.length !== off.assignedMatchIds.length
+                  ? { ...off, assignedMatchIds: withoutMatch }
+                  : off;
+              })
+            : state.officials;
         return {
           matches: normalizeFeaturedMatches(rawNext, state.championshipSettings.maxFeaturedMatches || 3),
+          officials: nextOfficials,
         };
       }),
+    setLiveOfficials: (officials, teamLinks) =>
+      set((state) => ({
+        officials,
+        headUmpireTeamAssignments: teamLinks ?? state.headUmpireTeamAssignments,
+      })),
   };
 });

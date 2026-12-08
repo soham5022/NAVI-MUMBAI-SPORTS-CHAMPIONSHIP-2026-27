@@ -7,10 +7,12 @@ import { Link } from 'react-router-dom';
 import {
   Calendar,
   Search,
-  MapPin,
-  Clock,
-  ArrowRight,
 } from 'lucide-react';
+import {
+  formatChampionshipDateLong,
+  formatChampionshipDateShort,
+  getChampionshipDateKey,
+} from '../../utils/championshipDateTime';
 
 export const Fixtures: React.FC = () => {
   const { matches } = useChampionshipStore();
@@ -23,8 +25,9 @@ export const Fixtures: React.FC = () => {
   const availableDates = useMemo(() => {
     const dates = new Set<string>();
     matches.forEach((m) => {
-      const d = m.scheduledTime.split('T')[0];
-      dates.add(d);
+      if (m.status === 'bye') return;
+      const d = getChampionshipDateKey(m.scheduledTime);
+      if (d) dates.add(d);
     });
     return Array.from(dates).sort();
   }, [matches]);
@@ -34,7 +37,7 @@ export const Fixtures: React.FC = () => {
       if (m.status === 'bye') return false;
       if (selectedSport !== 'all' && m.sportId !== selectedSport) return false;
       if (selectedVenue !== 'all' && m.venueId !== selectedVenue) return false;
-      if (selectedDate !== 'all' && !m.scheduledTime.startsWith(selectedDate)) return false;
+      if (selectedDate !== 'all' && getChampionshipDateKey(m.scheduledTime) !== selectedDate) return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -52,12 +55,7 @@ export const Fixtures: React.FC = () => {
   const groupedByDate = useMemo(() => {
     const map: Record<string, typeof matches> = {};
     filteredMatches.forEach((m) => {
-      const dateKey = new Date(m.scheduledTime).toLocaleDateString([], {
-        weekday: 'long',
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      });
+      const dateKey = formatChampionshipDateLong(m.scheduledTime);
       if (!map[dateKey]) map[dateKey] = [];
       map[dateKey].push(m);
     });
@@ -102,12 +100,7 @@ export const Fixtures: React.FC = () => {
         </button>
 
         {availableDates.map((dateStr) => {
-          const dateObj = new Date(dateStr);
-          const label = dateObj.toLocaleDateString([], {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-          });
+          const label = formatChampionshipDateShort(`${dateStr}T12:00:00+05:30`);
           return (
             <button
               key={dateStr}

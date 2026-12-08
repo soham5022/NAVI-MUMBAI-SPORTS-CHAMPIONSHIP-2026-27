@@ -6,17 +6,21 @@
 import { getSupabaseClient, requireSupabaseClient } from '../lib/supabase';
 import { isDemoToolsAllowed, isLiveMode } from '../config/app-mode';
 import { OfficialRole } from '../types/database.types';
+import { isOfficialEligibleForSportCategory } from '../utils/officialEligibility';
 
 export interface OfficialUser {
   id: string;
   name: string;
   email: string;
+  phoneNumber?: string;
   role: OfficialRole;
   federation?: string;
   assignedSportIds?: string[];
   assignedCategoryIds?: string[];
   assignedMatchIds: string[];
+  reportingHeadUmpireBySport?: Record<string, string>;
   isActive?: boolean;
+  mustChangePassword?: boolean;
 }
 
 export function isDeveloperOwner(official: OfficialUser | null | undefined): boolean {
@@ -37,6 +41,15 @@ export function isChiefReferee(official: OfficialUser | null | undefined): boole
 
 export function canManageFixtures(official: OfficialUser | null | undefined): boolean {
   return isChampionshipAdmin(official) || isChiefReferee(official);
+}
+
+export function canChiefRefereeManageSport(
+  official: OfficialUser | null | undefined,
+  sportId: string
+): boolean {
+  if (isChampionshipAdmin(official)) return true;
+  if (!isChiefReferee(official)) return false;
+  return (official?.assignedSportIds || []).includes(sportId);
 }
 
 export function getDefaultRouteForRole(role: OfficialRole | string | undefined): string {
@@ -130,15 +143,23 @@ const LEGACY_STORAGE_KEY = 'sportxtreme_active_official_v1';
 
 type DirectoryProvider = () => OfficialUser[];
 type AuthListener = (official: OfficialUser | null) => void;
+type HydrationHook = () => Promise<void>;
 
 export class AuthService {
   private static directoryProvider: DirectoryProvider | null = null;
   private static authListeners: Set<AuthListener> = new Set();
   private static liveAuthSubscription: { unsubscribe: () => void } | null = null;
   private static liveSessionUser: OfficialUser | null = null;
+  private static sessionHydrationHook: HydrationHook | null = null;
+  private static refreshInFlight: Promise<OfficialUser | null> | null = null;
+  private static lastSyncedUserId: string | null = null;
 
   public static registerDirectoryProvider(provider: DirectoryProvider): void {
     this.directoryProvider = provider;
+  }
+
+  public static registerSessionHydrationHook(hook: HydrationHook): void {
+    this.sessionHydrationHook = hook;
   }
 
   public static subscribeAuth(listener: AuthListener): () => void {
@@ -153,6 +174,9 @@ export class AuthService {
   }
 
   private static getDirectory(): OfficialUser[] {
+    if (isLiveMode()) {
+      return this.directoryProvider ? this.directoryProvider() : [];
+    }
     return this.directoryProvider ? this.directoryProvider() : DEMO_OFFICIALS;
   }
 
@@ -176,40 +200,115 @@ export class AuthService {
       throw new Error('ACCOUNT_DEACTIVATED: Your official account has been deactivated by Master Admin.');
     }
 
-    const [{ data: sportRows }, { data: categoryRows }, { data: matchRows }] = await Promise.all([
-      supabase
-        .from('umpire_sport_assignments')
-        .select('sport_id')
-        .eq('official_user_id', profile.id)
-        .eq('is_active', true),
-      supabase
-        .from('umpire_category_assignments')
-        .select('event_id, sport_events(code)')
-        .eq('official_user_id', profile.id)
-        .eq('is_active', true),
-      supabase
-        .from('match_assignments')
-        .select('match_id')
-        .eq('official_user_id', profile.id)
-        .eq('is_active', true),
-    ]);
+    const [{ data: sportRows }, { data: categoryRows }, { data: matchRows }, { data: headTeamRows }] =
+      await Promise.all([
+        supabase
+          .from('umpire_sport_assignments')
+          .select('sport_id')
+          .eq('official_user_id', profile.id)
+          .eq('is_active', true),
+        supabase
+          .from('umpire_category_assignments')
+          .select('event_id, sport_events(code)')
+          .eq('official_user_id', profile.id)
+          .eq('is_active', true),
+        supabase
+          .from('match_assignments')
+          .select('match_id')
+          .eq('official_user_id', profile.id)
+          .eq('is_active', true),
+        supabase
+          .from('head_umpire_team_assignments')
+          .select('head_umpire_user_id, sport_id')
+          .eq('umpire_user_id', profile.id)
+          .eq('is_active', true),
+      ]);
 
     const categoryRefs = (categoryRows || []).map((r: any) => {
       const code = Array.isArray(r.sport_events) ? r.sport_events[0]?.code : r.sport_events?.code;
       return code || r.event_id;
     });
 
+    const reportingHeadUmpireBySport: Record<string, string> = {};
+    (headTeamRows || []).forEach((r: { head_umpire_user_id: string; sport_id: string }) => {
+      reportingHeadUmpireBySport[r.sport_id] = r.head_umpire_user_id;
+    });
+
     return {
       id: profile.id,
       name: profile.display_name,
       email: profile.email || fallbackEmail || '',
+      phoneNumber: profile.phone_number || undefined,
       role: profile.role,
       federation: profile.certified_federation,
       assignedSportIds: (sportRows || []).map((r: { sport_id: string }) => r.sport_id),
       assignedCategoryIds: categoryRefs,
       assignedMatchIds: (matchRows || []).map((r: { match_id: string }) => r.match_id),
+      reportingHeadUmpireBySport,
       isActive: profile.is_active !== false,
+      mustChangePassword: Boolean(profile.must_change_password),
     };
+  }
+
+  /**
+   * Pushes an authoritative OfficialUser snapshot from Supabase bootstrap/refresh
+   * without triggering redundant network queries.
+   */
+  public static syncLiveOfficialSnapshot(official: OfficialUser | null): void {
+    if (!isLiveMode()) return;
+    if (official) {
+      this.lastSyncedUserId = official.id;
+    }
+    this.setActiveOfficial(official);
+  }
+
+  /**
+   * Re-fetches the currently authenticated official's profile, sport/category permissions,
+   * and active match_assignments directly from PostgreSQL without requiring re-login.
+   */
+  public static async refreshLiveOfficialProfile(): Promise<OfficialUser | null> {
+    if (!isLiveMode()) {
+      return this.getCurrentOfficial();
+    }
+
+    if (this.refreshInFlight) {
+      return this.refreshInFlight;
+    }
+
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      return null;
+    }
+
+    this.refreshInFlight = (async () => {
+      try {
+        const { data: sessionData, error } = await supabase.auth.getSession();
+        if (error || !sessionData.session?.user) {
+          this.lastSyncedUserId = null;
+          this.setActiveOfficial(null);
+          return null;
+        }
+
+        const user = sessionData.session.user;
+        this.lastSyncedUserId = user.id;
+        const official = await this.loadLiveOfficialProfile(user.id, user.email || undefined);
+        this.setActiveOfficial(official);
+        return official;
+      } catch (err: any) {
+        const msg = String(err?.message || '');
+        if (/ACCOUNT_DEACTIVATED|ACCESS_DENIED/.test(msg)) {
+          await supabase.auth.signOut();
+          this.lastSyncedUserId = null;
+          this.setActiveOfficial(null);
+          return null;
+        }
+        return this.liveSessionUser;
+      } finally {
+        this.refreshInFlight = null;
+      }
+    })();
+
+    return this.refreshInFlight;
   }
 
   /**
@@ -222,26 +321,37 @@ export class AuthService {
 
     const supabase = getSupabaseClient();
     if (!supabase) {
-      this.liveSessionUser = null;
-      this.notifyAuthChange(null);
+      this.lastSyncedUserId = null;
+      this.setActiveOfficial(null);
       return null;
     }
 
     if (!this.liveAuthSubscription) {
-      const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
         if (!session?.user) {
-          this.liveSessionUser = null;
+          const hadUser = this.lastSyncedUserId !== null || this.liveSessionUser !== null;
+          this.lastSyncedUserId = null;
           this.setActiveOfficial(null);
+          if (event === 'SIGNED_OUT' && hadUser && this.sessionHydrationHook) {
+            void this.sessionHydrationHook().catch(() => {});
+          }
         } else {
+          const userChanged = this.lastSyncedUserId !== session.user.id;
+          this.lastSyncedUserId = session.user.id;
           void this.loadLiveOfficialProfile(session.user.id, session.user.email || undefined)
             .then((official) => {
-              this.liveSessionUser = official;
               this.setActiveOfficial(official);
+              if (event === 'SIGNED_IN' && userChanged && this.sessionHydrationHook) {
+                void this.sessionHydrationHook().catch(() => {});
+              }
             })
-            .catch(async () => {
-              await supabase.auth.signOut();
-              this.liveSessionUser = null;
-              this.setActiveOfficial(null);
+            .catch(async (err: any) => {
+              const msg = String(err?.message || '');
+              if (/ACCOUNT_DEACTIVATED|ACCESS_DENIED/.test(msg)) {
+                await supabase.auth.signOut();
+                this.lastSyncedUserId = null;
+                this.setActiveOfficial(null);
+              }
             });
         }
       });
@@ -250,22 +360,25 @@ export class AuthService {
 
     const { data: sessionData, error } = await supabase.auth.getSession();
     if (error || !sessionData.session?.user) {
-      this.liveSessionUser = null;
+      this.lastSyncedUserId = null;
       this.setActiveOfficial(null);
       return null;
     }
 
     try {
+      this.lastSyncedUserId = sessionData.session.user.id;
       const official = await this.loadLiveOfficialProfile(
         sessionData.session.user.id,
         sessionData.session.user.email || undefined
       );
-      this.liveSessionUser = official;
       this.setActiveOfficial(official);
       return official;
-    } catch {
-      await supabase.auth.signOut();
-      this.liveSessionUser = null;
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (/ACCOUNT_DEACTIVATED|ACCESS_DENIED/.test(msg)) {
+        await supabase.auth.signOut();
+      }
+      this.lastSyncedUserId = null;
       this.setActiveOfficial(null);
       return null;
     }
@@ -275,8 +388,9 @@ export class AuthService {
    * Returns current authenticated official or null (never defaults to an implicit session)
    */
   public static getCurrentOfficial(): OfficialUser | null {
-    if (isLiveMode() && this.liveSessionUser) {
-      return this.liveSessionUser.isActive === false ? null : this.liveSessionUser;
+    if (isLiveMode()) {
+      if (!this.liveSessionUser || this.liveSessionUser.isActive === false) return null;
+      return this.liveSessionUser;
     }
 
     if (typeof localStorage === 'undefined') return null;
@@ -288,17 +402,15 @@ export class AuthService {
       const parsed = JSON.parse(stored) as OfficialUser;
       if (!parsed || !parsed.id || !parsed.role) return null;
 
-      if (!isLiveMode()) {
-        // Disallow persisted unauthenticated demo sessions in locked public production builds
-        if (!isDemoToolsAllowed()) {
-          localStorage.removeItem(STORAGE_KEY);
-          return null;
-        }
-        const latest = this.getDirectory().find((o) => o.id === parsed.id);
-        if (latest) {
-          if (latest.isActive === false) return null;
-          return latest;
-        }
+      // Disallow persisted unauthenticated demo sessions in locked public production builds
+      if (!isDemoToolsAllowed()) {
+        localStorage.removeItem(STORAGE_KEY);
+        return null;
+      }
+      const latest = this.getDirectory().find((o) => o.id === parsed.id);
+      if (latest) {
+        if (latest.isActive === false) return null;
+        return latest;
       }
 
       if (parsed.isActive === false) return null;
@@ -309,18 +421,25 @@ export class AuthService {
   }
 
   /**
-   * Persists active authenticated official session in memory (+ storage in browser)
+   * Persists active authenticated official session in memory (+ storage in Demo browser mode)
    */
   public static setActiveOfficial(official: OfficialUser | null): void {
-    this.liveSessionUser = isLiveMode() ? official : this.liveSessionUser;
-    if (!isLiveMode() && typeof localStorage !== 'undefined') {
+    const prevSerialized = this.liveSessionUser ? JSON.stringify(this.liveSessionUser) : null;
+    const nextSerialized = official ? JSON.stringify(official) : null;
+
+    if (isLiveMode()) {
+      this.liveSessionUser = official;
+    } else if (typeof localStorage !== 'undefined') {
       if (official) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(official));
       } else {
         localStorage.removeItem(STORAGE_KEY);
       }
     }
-    this.notifyAuthChange(official);
+
+    if (!isLiveMode() || prevSerialized !== nextSerialized) {
+      this.notifyAuthChange(official);
+    }
   }
 
   /**
@@ -330,7 +449,12 @@ export class AuthService {
     if (isLiveMode()) {
       const supabase = requireSupabaseClient();
       await supabase.auth.signOut();
-      this.liveSessionUser = null;
+      this.lastSyncedUserId = null;
+      this.setActiveOfficial(null);
+      if (this.sessionHydrationHook) {
+        void this.sessionHydrationHook().catch(() => {});
+      }
+      return;
     }
     this.setActiveOfficial(null);
   }
@@ -358,12 +482,17 @@ export class AuthService {
       }
 
       try {
+        this.lastSyncedUserId = data.user.id;
         const official = await this.loadLiveOfficialProfile(data.user.id, normalizedEmail);
-        this.liveSessionUser = official;
         this.setActiveOfficial(official);
+        if (this.sessionHydrationHook) {
+          await this.sessionHydrationHook();
+        }
         return official;
       } catch (profileErr) {
         await supabase.auth.signOut();
+        this.lastSyncedUserId = null;
+        this.setActiveOfficial(null);
         throw profileErr;
       }
     }
@@ -417,16 +546,50 @@ export class AuthService {
     if (!official || !match || official.isActive === false) return false;
     if (isChampionshipAdmin(official)) return true;
 
-    const assignedSports = official.assignedSportIds || [];
-    if (!assignedSports.includes(match.sportId)) {
+    if (!isOfficialEligibleForSportCategory(official, match.sportId, match.categoryId)) {
       return false;
     }
 
-    const assignedCategories = official.assignedCategoryIds || [];
-    if (assignedCategories.length > 0 && match.categoryId && !assignedCategories.includes(match.categoryId)) {
+    // If the match explicitly specifies an active assignedOfficialId, it must match this official.
+    if (match.assignedOfficialId && match.assignedOfficialId !== official.id) {
       return false;
+    }
+
+    if (isLiveMode()) {
+      return match.assignedOfficialId === official.id;
     }
 
     return official.assignedMatchIds.includes(match.id) || match.assignedOfficialId === official.id;
+  }
+
+  /**
+   * Enforces mandatory password change on first login after temporary-password provisioning.
+   */
+  public static async completeFirstLoginPasswordChange(newPassword: string): Promise<OfficialUser | null> {
+    const clean = newPassword.trim();
+    if (clean.length < 8) {
+      throw new Error('Password must be at least 8 characters long.');
+    }
+
+    if (isLiveMode()) {
+      const supabase = requireSupabaseClient();
+      const { error: authErr } = await supabase.auth.updateUser({ password: clean });
+      if (authErr) {
+        throw new Error(authErr.message || 'Failed to update Supabase Auth password.');
+      }
+      const { error: rpcErr } = await supabase.rpc('rpc_clear_must_change_password');
+      if (rpcErr) {
+        throw new Error(rpcErr.message || 'Password updated, but failed to clear reset flag.');
+      }
+      return await this.refreshLiveOfficialProfile();
+    }
+
+    const current = this.getCurrentOfficial();
+    if (!current) {
+      throw new Error('UNAUTHENTICATED: No active official session.');
+    }
+    const updated: OfficialUser = { ...current, mustChangePassword: false };
+    this.setActiveOfficial(updated);
+    return updated;
   }
 }
