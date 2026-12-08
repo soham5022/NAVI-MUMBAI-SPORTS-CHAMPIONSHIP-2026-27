@@ -11,6 +11,8 @@ import {
   canManageFixtures,
   isChampionshipAdmin,
 } from '../src/services/auth.service';
+import * as supabaseLib from '../src/lib/supabase';
+import { SupabaseDataService } from '../src/services/supabaseData.service';
 import { useChampionshipStore } from '../src/store/useChampionshipStore';
 import { Match } from '../src/types';
 import {
@@ -283,10 +285,13 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
     expect(panel).toContain('INACTIVE');
     expect(panel).toContain('UNASSIGNED MATCHES');
     expect(panel).toContain('LIVE MATCHES');
-    // Ensure manual Supabase Auth UUID input has been completely removed from UI
+    // Ensure manual Supabase Auth UUID input and Dashboard-first instruction are removed from UI
     expect(panel).not.toContain('Supabase Auth User UUID');
     expect(panel).not.toContain('Link Existing Auth UUID');
+    expect(panel).not.toContain('Supabase Dashboard');
+    expect(panel).not.toContain('Users first');
     expect(panel).not.toContain('formAuthUuid');
+    expect(panel).not.toContain('Auth UUID');
 
     const edgeFn = fs.readFileSync(
       path.resolve('supabase/functions/admin-provision-official/index.ts'),
@@ -295,6 +300,119 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
     expect(edgeFn).toContain('findAuthUserByEmail');
     expect(edgeFn).toContain('inviteUserByEmail');
     expect(edgeFn).toContain('DUPLICATE_ACCOUNT');
+    expect(edgeFn).toContain('!callerProfile.is_active');
+    expect(edgeFn).toContain("callerProfile.role !== 'super_admin'");
     expect(edgeFn).not.toContain('existingAuthUuid');
+  });
+
+  it('invokes automatic provisioning Edge Function for new invitations, existing users, duplicate emails, and unauthorized errors cleanly', async () => {
+    const invokeMock = vi.fn();
+    const bootstrapSpy = vi
+      .spyOn(SupabaseDataService, 'bootstrapLiveChampionship')
+      .mockResolvedValue(undefined as never);
+    const cacheSpy = vi
+      .spyOn(SupabaseDataService as unknown as { ensureEventCodeCache: () => Promise<void> }, 'ensureEventCodeCache')
+      .mockResolvedValue(undefined);
+    const clientSpy = vi
+      .spyOn(supabaseLib, 'requireSupabaseClient')
+      .mockReturnValue({
+        functions: { invoke: invokeMock },
+      } as unknown as ReturnType<typeof supabaseLib.requireSupabaseClient>);
+
+    try {
+      // 1. New user invitation
+      invokeMock.mockResolvedValueOnce({
+        data: { success: true, officialId: 'auth-uuid-new-1', invited: true, existedInAuth: false },
+        error: null,
+      });
+      const resNew = await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
+        displayName: 'New Head Umpire',
+        email: 'new.head@sportxtreme.in',
+        role: 'chief_referee',
+        assignedSportIds: ['badminton', 'tennis-cricket'],
+        isActive: true,
+      });
+      expect(resNew).toEqual({
+        officialId: 'auth-uuid-new-1',
+        invited: true,
+        existedInAuth: false,
+      });
+      expect(invokeMock).toHaveBeenCalledWith(
+        'admin-provision-official',
+        expect.objectContaining({
+          body: expect.objectContaining({
+            displayName: 'New Head Umpire',
+            email: 'new.head@sportxtreme.in',
+            role: 'chief_referee',
+            assignedSportIds: ['badminton', 'tennis-cricket'],
+          }),
+        })
+      );
+      expect(bootstrapSpy).toHaveBeenCalled();
+
+      // 2. Existing user reused by email without duplicate creation
+      invokeMock.mockResolvedValueOnce({
+        data: { success: true, officialId: 'auth-uuid-existing-2', invited: false, existedInAuth: true },
+        error: null,
+      });
+      const resExisting = await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
+        displayName: 'Existing Umpire',
+        email: 'existing.umpire@sportxtreme.in',
+        role: 'umpire',
+        assignedSportIds: ['badminton'],
+        isActive: true,
+      });
+      expect(resExisting).toEqual({
+        officialId: 'auth-uuid-existing-2',
+        invited: false,
+        existedInAuth: true,
+      });
+
+      // 3. Duplicate email error parsed cleanly from Edge HTTP error context
+      invokeMock.mockResolvedValueOnce({
+        data: null,
+        error: {
+          message: 'Edge Function returned a non-2xx status code',
+          context: {
+            json: async () => ({
+              error: 'DUPLICATE_ACCOUNT: Email dup@sportxtreme.in already belongs to another profile.',
+            }),
+          },
+        },
+      });
+      await expect(
+        SupabaseDataService.inviteOrProvisionOfficialViaEdge({
+          displayName: 'Duplicate Official',
+          email: 'dup@sportxtreme.in',
+          role: 'umpire',
+          assignedSportIds: ['squash'],
+        })
+      ).rejects.toThrow(/DUPLICATE_ACCOUNT/);
+
+      // 4. Unauthorized caller error parsed cleanly
+      invokeMock.mockResolvedValueOnce({
+        data: null,
+        error: {
+          message: 'Edge Function returned a non-2xx status code',
+          context: {
+            json: async () => ({
+              error: 'UNAUTHORIZED: Master Admin or SPORTXTREME Admin access required.',
+            }),
+          },
+        },
+      });
+      await expect(
+        SupabaseDataService.inviteOrProvisionOfficialViaEdge({
+          displayName: 'Blocked Call',
+          email: 'blocked@sportxtreme.in',
+          role: 'umpire',
+          assignedSportIds: ['chess'],
+        })
+      ).rejects.toThrow(/UNAUTHORIZED/);
+    } finally {
+      clientSpy.mockRestore();
+      bootstrapSpy.mockRestore();
+      cacheSpy.mockRestore();
+    }
   });
 });

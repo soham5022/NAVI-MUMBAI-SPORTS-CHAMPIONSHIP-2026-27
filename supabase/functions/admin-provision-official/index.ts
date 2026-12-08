@@ -32,6 +32,7 @@ interface ProvisionPayload {
   assignedCategoryIds?: string[];
   isActive?: boolean;
   headUmpireBySport?: Record<string, string>;
+  redirectTo?: string;
 }
 
 async function findAuthUserByEmail(
@@ -141,6 +142,10 @@ Deno.serve(async (req: Request) => {
     let invited = false;
 
     if (!targetUserId) {
+      const safeRedirectTo =
+        typeof body.redirectTo === 'string' && /^https?:\/\//i.test(body.redirectTo.trim())
+          ? body.redirectTo.trim()
+          : undefined;
       const { data: inviteRes, error: inviteErr } = await adminClient.auth.admin.inviteUserByEmail(
         cleanEmail,
         {
@@ -148,6 +153,7 @@ Deno.serve(async (req: Request) => {
             display_name: cleanName,
             role,
           },
+          ...(safeRedirectTo ? { redirectTo: safeRedirectTo } : {}),
         }
       );
       if (inviteErr || !inviteRes?.user) {

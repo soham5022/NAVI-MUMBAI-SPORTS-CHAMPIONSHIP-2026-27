@@ -1409,7 +1409,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
                 </h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   {isLiveMode()
-                    ? 'Uses real Supabase Auth UUIDs — server-side invite/link without exposed keys or invented passwords.'
+                    ? 'Automatic account provisioning — creates or links Supabase Auth logins securely on the server with role and sport permissions.'
                     : 'Demo Mode simulation — saves immediately into championship store with full authorization rules.'}
                 </p>
               </div>
@@ -1436,7 +1436,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             <form onSubmit={handleModalSubmit} className="space-y-4">
               {isLiveMode() && !editingOfficial && (
                 <div className="px-3.5 py-2.5 bg-[#080808] border border-[#222] text-xs text-zinc-400">
-                  Supabase Auth accounts are resolved automatically by email: existing users are linked to their Auth UUID, and new accounts receive a secure server-side Auth invite.
+                  Existing officials are linked automatically by email. New officials receive an email invitation to set up their password and access their dashboard.
                 </div>
               )}
 

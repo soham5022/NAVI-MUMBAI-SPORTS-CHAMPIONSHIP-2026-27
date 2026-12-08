@@ -1049,6 +1049,11 @@ export class SupabaseDataService {
       .map((cid) => this.resolveEventUuid(cid))
       .filter((id) => id.includes('-'));
 
+    const redirectTo =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}/officials`
+        : undefined;
+
     const { data, error } = await supabase.functions.invoke('admin-provision-official', {
       body: {
         displayName: input.displayName,
@@ -1060,6 +1065,7 @@ export class SupabaseDataService {
         assignedCategoryIds: categoryUuids,
         isActive: input.isActive !== false,
         headUmpireBySport: input.headUmpireBySport,
+        redirectTo,
       },
     });
 
