@@ -432,7 +432,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
       const sportsLabel =
         formSports.map((sid) => sportMap.get(sid) || sid).join(', ') || 'Unassigned';
       if (isLiveMode()) {
-        if (editingOfficial) {
+        if (editingOfficial && !headUmpireMode) {
           if (formRole !== editingOfficial.role && editingOfficial.role !== 'super_admin') {
             await SupabaseDataService.changeOfficialRoleLive(editingOfficial.id, formRole);
           }
@@ -465,6 +465,19 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
             }
           }
           onNotify(`Updated ${cleanName} in PostgreSQL.`, 'success');
+          setIsModalOpen(false);
+        } else if (editingOfficial && headUmpireMode) {
+          await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
+            displayName: cleanName,
+            email: cleanEmail,
+            phoneNumber: cleanPhone || undefined,
+            role: 'umpire',
+            federation: formFederation,
+            assignedSportIds: formSports,
+            assignedCategoryIds: formCategories,
+            isActive: formIsActive,
+          });
+          onNotify(`Updated Umpire ${cleanName} within authorized sports.`, 'success');
           setIsModalOpen(false);
         } else {
           const result = await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
@@ -655,23 +668,65 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({
   return (
     <div className="space-y-6">
       {headUmpireMode ? (
-        <div className="bg-[#0F0F0F] border border-[#292929] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-condensed font-black uppercase tracking-wider text-white flex items-center gap-2">
-              <KeyRound className="w-5 h-5 text-[#FF0000]" /> MATCH-DAY UMPIRE PROVISIONING
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Create an active Umpire login directly within your authorized sports ({allowedSportsForModal.map((s) => s.name).join(', ') || 'No sports assigned'}).
-            </p>
+        <div className="bg-[#0F0F0F] border border-[#292929] p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-condensed font-black uppercase tracking-wider text-white flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-[#FF0000]" /> MATCH-DAY UMPIRE PROVISIONING
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Create and manage regular Umpire accounts within your authorized sports ({allowedSportsForModal.map((s) => s.name).join(', ') || 'No sports assigned'}).
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={allowedSportsForModal.length === 0}
+              onClick={() => openAddModal('umpire')}
+              className="px-5 py-3 bg-[#FF0000] hover:bg-red-700 disabled:bg-zinc-800 disabled:text-zinc-500 text-white font-condensed font-black uppercase tracking-wider text-sm flex items-center gap-2 shrink-0"
+            >
+              <Plus className="w-4 h-4" /> + ADD UMPIRE / CREATE LOGIN
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={allowedSportsForModal.length === 0}
-            onClick={() => openAddModal('umpire')}
-            className="px-5 py-3 bg-[#FF0000] hover:bg-red-700 disabled:bg-zinc-800 disabled:text-zinc-500 text-white font-condensed font-black uppercase tracking-wider text-sm flex items-center gap-2 shrink-0"
-          >
-            <Plus className="w-4 h-4" /> + ADD UMPIRE / CREATE LOGIN
-          </button>
+
+          {umpireAccounts.some(
+            (u) =>
+              u.role === 'umpire' &&
+              (!scopedSportIds || (u.assignedSportIds || []).some((sid) => scopedSportIds.includes(sid)))
+          ) && (
+            <div className="pt-3 border-t border-[#222] flex flex-wrap gap-2">
+              {umpireAccounts
+                .filter(
+                  (u) =>
+                    u.role === 'umpire' &&
+                    (!scopedSportIds ||
+                      (u.assignedSportIds || []).some((sid) => scopedSportIds.includes(sid)))
+                )
+                .map((u) => (
+                  <div
+                    key={u.id}
+                    className="px-3 py-1.5 bg-[#080808] border border-[#292929] flex items-center gap-2 text-xs"
+                  >
+                    <span className="font-bold text-white">{u.name}</span>
+                    <span
+                      className={`px-1.5 py-0.5 text-[9px] font-black uppercase border ${
+                        u.isActive !== false
+                          ? 'bg-green-950/60 text-green-300 border-green-700'
+                          : 'bg-zinc-900 text-zinc-400 border-zinc-700'
+                      }`}
+                    >
+                      {u.isActive !== false ? 'ACTIVE' : 'INACTIVE'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(u)}
+                      className="text-[10px] font-bold uppercase text-zinc-300 hover:text-white underline"
+                    >
+                      Manage
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
       ) : (
       <>

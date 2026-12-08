@@ -201,6 +201,20 @@ Deno.serve(async (req: Request) => {
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
+
+      // Cross-verify against PostgreSQL DB policy function when migration 013 is applied
+      const { data: dbAllowed, error: dbRpcErr } = await callerClient.rpc(
+        'can_head_umpire_provision_umpire',
+        { p_sport_ids: sportIds }
+      );
+      if (!dbRpcErr && dbAllowed === false) {
+        return new Response(
+          JSON.stringify({
+            error: 'UNAUTHORIZED: Database guard rejected sport-scoped Head Umpire provisioning.',
+          }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
     } else if (role !== 'admin' && sportIds.length === 0) {
       return new Response(
         JSON.stringify({ error: 'VALIDATION_FAILED: Assign at least one sport for officiating accounts.' }),
