@@ -31,8 +31,26 @@ interface ProvisionPayload {
   assignedSportIds: string[];
   assignedCategoryIds?: string[];
   isActive?: boolean;
-  existingAuthUuid?: string;
   headUmpireBySport?: Record<string, string>;
+}
+
+async function findAuthUserByEmail(
+  adminClient: ReturnType<typeof createClient>,
+  cleanEmail: string
+): Promise<string | null> {
+  let page = 1;
+  while (true) {
+    const { data: listed, error: listErr } = await adminClient.auth.admin.listUsers({
+      page,
+      perPage: 200,
+    });
+    if (listErr) throw listErr;
+    const users = listed?.users || [];
+    const matched = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
+    if (matched) return matched.id;
+    if (users.length < 200) return null;
+    page += 1;
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -118,39 +136,9 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    let targetUserId = (body.existingAuthUuid || '').trim();
-    let existedInAuth = false;
+    let targetUserId = (await findAuthUserByEmail(adminClient, cleanEmail)) || '';
+    let existedInAuth = Boolean(targetUserId);
     let invited = false;
-
-    if (!targetUserId) {
-      // Check existing Auth users by email cleanly (prevents duplicate accounts)
-      let page = 1;
-      while (!targetUserId) {
-        const { data: listed, error: listErr } = await adminClient.auth.admin.listUsers({
-          page,
-          perPage: 200,
-        });
-        if (listErr) throw listErr;
-        const users = listed?.users || [];
-        const matched = users.find((u) => (u.email || '').toLowerCase() === cleanEmail);
-        if (matched) {
-          targetUserId = matched.id;
-          existedInAuth = true;
-          break;
-        }
-        if (users.length < 200) break;
-        page += 1;
-      }
-    } else {
-      const { data: byId, error: byIdErr } = await adminClient.auth.admin.getUserById(targetUserId);
-      if (byIdErr || !byId?.user) {
-        return new Response(
-          JSON.stringify({ error: 'NOT_FOUND: Provided Auth UUID does not exist in Supabase Auth.' }),
-          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      existedInAuth = true;
-    }
 
     if (!targetUserId) {
       const { data: inviteRes, error: inviteErr } = await adminClient.auth.admin.inviteUserByEmail(
@@ -163,13 +151,37 @@ Deno.serve(async (req: Request) => {
         }
       );
       if (inviteErr || !inviteRes?.user) {
-        return new Response(
-          JSON.stringify({ error: inviteErr?.message || 'Failed to invite official via Supabase Auth.' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        // Guard against race conditions where the email registered concurrently
+        const retryId = await findAuthUserByEmail(adminClient, cleanEmail);
+        if (!retryId) {
+          return new Response(
+            JSON.stringify({ error: inviteErr?.message || 'Failed to invite official via Supabase Auth.' }),
+            { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+        targetUserId = retryId;
+        existedInAuth = true;
+      } else {
+        targetUserId = inviteRes.user.id;
+        invited = true;
       }
-      targetUserId = inviteRes.user.id;
-      invited = true;
+    }
+
+    // Prevent duplicate profile row under a mismatched Auth UUID for the same email
+    const { data: emailProfileConflict } = await adminClient
+      .from('profiles')
+      .select('id')
+      .ilike('email', cleanEmail)
+      .neq('id', targetUserId)
+      .maybeSingle();
+
+    if (emailProfileConflict) {
+      return new Response(
+        JSON.stringify({
+          error: `DUPLICATE_ACCOUNT: Email ${cleanEmail} already belongs to another profile (${emailProfileConflict.id}).`,
+        }),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
     const { data: existingProfile } = await adminClient

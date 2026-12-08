@@ -283,5 +283,18 @@ describe('SPORTXTREME — Complete Officials Management System', () => {
     expect(panel).toContain('INACTIVE');
     expect(panel).toContain('UNASSIGNED MATCHES');
     expect(panel).toContain('LIVE MATCHES');
+    // Ensure manual Supabase Auth UUID input has been completely removed from UI
+    expect(panel).not.toContain('Supabase Auth User UUID');
+    expect(panel).not.toContain('Link Existing Auth UUID');
+    expect(panel).not.toContain('formAuthUuid');
+
+    const edgeFn = fs.readFileSync(
+      path.resolve('supabase/functions/admin-provision-official/index.ts'),
+      'utf8'
+    );
+    expect(edgeFn).toContain('findAuthUserByEmail');
+    expect(edgeFn).toContain('inviteUserByEmail');
+    expect(edgeFn).toContain('DUPLICATE_ACCOUNT');
+    expect(edgeFn).not.toContain('existingAuthUuid');
   });
 });

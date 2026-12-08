@@ -1041,7 +1041,6 @@ export class SupabaseDataService {
     assignedSportIds: string[];
     assignedCategoryIds?: string[];
     isActive?: boolean;
-    existingAuthUuid?: string;
     headUmpireBySport?: Record<string, string>;
   }): Promise<{ officialId: string; invited: boolean; existedInAuth: boolean }> {
     const supabase = requireSupabaseClient();
@@ -1060,15 +1059,24 @@ export class SupabaseDataService {
         assignedSportIds: input.assignedSportIds,
         assignedCategoryIds: categoryUuids,
         isActive: input.isActive !== false,
-        existingAuthUuid: input.existingAuthUuid,
         headUmpireBySport: input.headUmpireBySport,
       },
     });
 
     if (error) {
+      let parsedMsg = error.message;
+      try {
+        const ctx = (error as { context?: { json?: () => Promise<{ error?: string }> } }).context;
+        if (ctx && typeof ctx.json === 'function') {
+          const payload = await ctx.json();
+          if (payload?.error) parsedMsg = String(payload.error);
+        }
+      } catch {
+        // fallback to default error message
+      }
       throw new Error(
-        error.message ||
-          'Edge Function provisioning failed. If not deployed yet, link an existing Auth UUID directly.'
+        parsedMsg ||
+          'Edge Function provisioning failed. Ensure admin-provision-official is deployed.'
       );
     }
     if (data?.error) {

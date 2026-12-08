@@ -32,10 +32,8 @@ interface AdminUmpiresPanelProps {
 }
 
 type OfficialsSubTab = 'head_umpires' | 'umpires' | 'teams';
-type LiveProvisionMethod = 'edge_invite' | 'direct_uuid';
 
 const UMPIRE_OPERATIONAL_ROLES: OfficialRole[] = ['umpire', 'referee', 'scorer', 'timekeeper'];
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const getRoleLabel = (role: OfficialRole): string => {
   switch (role) {
@@ -91,8 +89,6 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
   // Add / Edit Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingOfficial, setEditingOfficial] = useState<OfficialUser | null>(null);
-  const [provisionMethod, setProvisionMethod] = useState<LiveProvisionMethod>('edge_invite');
-  const [formAuthUuid, setFormAuthUuid] = useState('');
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formPhone, setFormPhone] = useState('');
@@ -275,8 +271,6 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
 
   const openAddModal = (defaultRole: OfficialRole = activeTab === 'head_umpires' ? 'chief_referee' : 'umpire') => {
     setEditingOfficial(null);
-    setProvisionMethod('edge_invite');
-    setFormAuthUuid('');
     setFormName('');
     setFormEmail('');
     setFormPhone('');
@@ -293,8 +287,6 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
 
   const openEditModal = (official: OfficialUser) => {
     setEditingOfficial(official);
-    setProvisionMethod('direct_uuid');
-    setFormAuthUuid(official.id);
     setFormName(official.name);
     setFormEmail(official.email);
     setFormPhone(official.phoneNumber || '');
@@ -374,15 +366,6 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
       return;
     }
 
-    if (isLiveMode() && !editingOfficial && provisionMethod === 'direct_uuid') {
-      if (!UUID_REGEX.test(formAuthUuid.trim())) {
-        setModalError(
-          'Enter a valid Supabase Auth UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx), or switch to Server Edge Function provisioning.'
-        );
-        return;
-      }
-    }
-
     setIsSubmitting(true);
     try {
       if (isLiveMode()) {
@@ -420,7 +403,7 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             }
           }
           onNotify(`Updated ${cleanName} in PostgreSQL.`, 'success');
-        } else if (provisionMethod === 'edge_invite') {
+        } else {
           const result = await SupabaseDataService.inviteOrProvisionOfficialViaEdge({
             displayName: cleanName,
             email: cleanEmail,
@@ -430,29 +413,14 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             assignedSportIds: formSports,
             assignedCategoryIds: formCategories,
             isActive: formIsActive,
-            existingAuthUuid: formAuthUuid.trim() || undefined,
             headUmpireBySport: formHeadBySport,
           });
           onNotify(
             result.invited
-              ? `Invited & provisioned ${cleanName} via Supabase Auth (${result.officialId}).`
-              : `Linked existing Supabase Auth user ${cleanName} (${result.officialId}).`,
+              ? `Created & invited ${cleanName} (${getRoleLabel(formRole)}) via Supabase Auth.`
+              : `Linked existing Supabase Auth account for ${cleanName} (${getRoleLabel(formRole)}).`,
             'success'
           );
-        } else {
-          await SupabaseDataService.provisionOfficialLive({
-            profileId: formAuthUuid.trim(),
-            name: cleanName,
-            email: cleanEmail,
-            phoneNumber: cleanPhone || undefined,
-            role: formRole,
-            federation: formFederation,
-            assignedSportIds: formSports,
-            assignedCategoryIds: formCategories,
-            isActive: formIsActive,
-            headUmpireBySport: formHeadBySport,
-          });
-          onNotify(`Linked existing Supabase Auth UUID for ${cleanName}.`, 'success');
         }
       } else {
         if (editingOfficial) {
@@ -1466,56 +1434,9 @@ export const AdminUmpiresPanel: React.FC<AdminUmpiresPanelProps> = ({ onNotify }
             )}
 
             <form onSubmit={handleModalSubmit} className="space-y-4">
-              {/* Live Mode Auth Method Selector */}
               {isLiveMode() && !editingOfficial && (
-                <div className="bg-[#080808] border border-[#222] p-3.5 space-y-2.5">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Supabase Auth Account Provisioning Mode
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setProvisionMethod('edge_invite')}
-                      className={`p-2.5 text-left border text-xs transition-colors ${
-                        provisionMethod === 'edge_invite'
-                          ? 'bg-[#FF0000]/15 border-[#FF0000] text-white'
-                          : 'bg-[#0F0F0F] border-[#292929] text-zinc-400'
-                      }`}
-                    >
-                      <div className="font-bold uppercase">Server Invite / Auto-Link</div>
-                      <div className="text-[10px] text-zinc-400 mt-0.5">
-                        Calls Edge Function `admin-provision-official`. Invites new email or links existing Auth UUID.
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setProvisionMethod('direct_uuid')}
-                      className={`p-2.5 text-left border text-xs transition-colors ${
-                        provisionMethod === 'direct_uuid'
-                          ? 'bg-[#FF0000]/15 border-[#FF0000] text-white'
-                          : 'bg-[#0F0F0F] border-[#292929] text-zinc-400'
-                      }`}
-                    >
-                      <div className="font-bold uppercase">Link Existing Auth UUID (RPC)</div>
-                      <div className="text-[10px] text-zinc-400 mt-0.5">
-                        Directly links an existing Supabase Auth user UUID via PostgreSQL RPC.
-                      </div>
-                    </button>
-                  </div>
-                  {(provisionMethod === 'direct_uuid' || formAuthUuid.trim().length > 0) && (
-                    <div>
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
-                        Supabase Auth User UUID {provisionMethod === 'direct_uuid' ? '(Required)' : '(Optional Override)'}
-                      </label>
-                      <input
-                        type="text"
-                        value={formAuthUuid}
-                        onChange={(e) => setFormAuthUuid(e.target.value)}
-                        placeholder="e.g. a1b2c3d4-0000-4000-8000-000000000001"
-                        className="w-full px-3 py-2 bg-[#0F0F0F] border border-[#292929] text-xs font-mono text-white focus:border-[#FF0000] outline-none"
-                      />
-                    </div>
-                  )}
+                <div className="px-3.5 py-2.5 bg-[#080808] border border-[#222] text-xs text-zinc-400">
+                  Supabase Auth accounts are resolved automatically by email: existing users are linked to their Auth UUID, and new accounts receive a secure server-side Auth invite.
                 </div>
               )}
 
