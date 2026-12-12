@@ -279,13 +279,31 @@ describe('Phase 2 Knockout Bracket Engine', () => {
     const store = useChampionshipStore.getState();
     store.resetAllData();
 
+    // Add a target Final match linked from mat-bdm-101.nextMatchId to verify store propagation cleanly
+    const sfMatch = store.getMatch('mat-bdm-101')!;
+    const targetNextId = sfMatch.nextMatchId || 'mat-bdm-final-target';
+    if (!sfMatch.nextMatchId) {
+      store.linkMatchToBracket(sfMatch.id, sfMatch.bracketNodeId || 'SF-1', targetNextId, 'p1', 'Test');
+    }
+    store.addMatch({
+      ...sfMatch,
+      id: targetNextId,
+      matchNumber: 'M-BDM-F-TEST',
+      round: 'Championship Final',
+      status: 'upcoming',
+      participant1: { id: 'tbd-1', name: 'Winner SF-1', shortName: 'TBD', clubId: 'asa', isTeam: false },
+      participant2: { id: 'ply-149', name: 'Rohan Sharma', shortName: 'R. Sharma', clubId: 'nerul-gymkhana', isTeam: false },
+      scoreHistory: [],
+    });
+
     // Finish mat-bdm-101 (Badminton Men's Singles SF1: Aryan Tendulkar vs Rohan Deshmukh)
     store.completeMatch('mat-bdm-101', 'ply-101', 'Aryan Tendulkar won 21-17, 19-21, 21-17');
 
     const updatedState = useChampionshipStore.getState();
-    const updatedFinal = updatedState.matches.find((m) => m.id === 'mat-bdm-123');
+    const updatedFinal = updatedState.matches.find((m) => m.id === targetNextId);
     expect(updatedFinal?.participant1.id).toBe('ply-101');
     expect(updatedFinal?.participant1.name).toBe('Aryan Tendulkar');
+    expect(updatedState.brackets['cat-badm-01'].rounds[2].nodes[0].participant1?.id).toBe('ply-101');
 
     // Walkover progression via store action
     store.awardWalkoverOrWithdrawal('mat-chs-111', 'ply-110', 'walkover', 'No show');

@@ -613,7 +613,14 @@ export const ChampionshipHub: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#222222] text-sm">
-              {completedMatches.map((match) => {
+              {completedMatches.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 px-4 text-center text-xs text-[#A1A1AA]">
+                    No completed matches recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                completedMatches.map((match) => {
                 const sport = getSport(match.sportId);
                 const category = getCategory(match.categoryId);
                 const p1IsWinner = match.winnerId === match.participant1.id;
@@ -684,7 +691,8 @@ export const ChampionshipHub: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -717,8 +725,13 @@ export const ChampionshipHub: React.FC = () => {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {upcomingMatches.map((match) => {
+        {upcomingMatches.length === 0 ? (
+          <div className="p-6 bg-[#141414] border border-[#292929] text-center text-xs text-[#A1A1AA]">
+            No upcoming matches scheduled yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {upcomingMatches.map((match) => {
             const sport = getSport(match.sportId);
             const category = getCategory(match.categoryId);
             const venue = getVenue(match.venueId);
@@ -777,8 +790,9 @@ export const ChampionshipHub: React.FC = () => {
                 </div>
               </Link>
             );
-          })}
-        </div>
+            })}
+          </div>
+        )}
       </section>
 
       {/* ================================================================ */}

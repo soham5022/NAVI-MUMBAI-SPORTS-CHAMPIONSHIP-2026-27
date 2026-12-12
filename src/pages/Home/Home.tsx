@@ -483,7 +483,12 @@ export const Home: React.FC = () => {
 
               {/* Clean Rows */}
               <div className="divide-y divide-[#222222] bg-[#141414] border border-[#292929]">
-                {upcomingMatches.map((match) => {
+                {upcomingMatches.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[#A1A1AA]">
+                    No upcoming fixtures scheduled yet.
+                  </div>
+                ) : (
+                  upcomingMatches.map((match) => {
                   const sport = DEMO_SPORTS.find((s) => s.id === match.sportId);
                   const club1 = DEMO_CLUBS.find((c) => c.id === match.participant1.clubId);
                   const club2 = DEMO_CLUBS.find((c) => c.id === match.participant2.clubId);
@@ -524,7 +529,8 @@ export const Home: React.FC = () => {
                       </div>
                     </div>
                   );
-                })}
+                  })
+                )}
               </div>
             </div>
 
@@ -548,7 +554,12 @@ export const Home: React.FC = () => {
 
               {/* Clean Rows */}
               <div className="divide-y divide-[#222222] bg-[#141414] border border-[#292929]">
-                {completedMatches.map((match) => {
+                {completedMatches.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[#A1A1AA]">
+                    No completed results recorded yet.
+                  </div>
+                ) : (
+                  completedMatches.map((match) => {
                   const sport = DEMO_SPORTS.find((s) => s.id === match.sportId);
                   const p2Won = match.winnerId === match.participant2.id;
                   const winner = p2Won ? match.participant2 : match.participant1;
@@ -592,7 +603,8 @@ export const Home: React.FC = () => {
                       </div>
                     </div>
                   );
-                })}
+                  })
+                )}
               </div>
             </div>
           </div>

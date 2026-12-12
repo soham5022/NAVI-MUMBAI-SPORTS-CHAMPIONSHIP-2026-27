@@ -109,6 +109,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
       '20261208000011_fix_match_assignment_and_scheduling.sql',
       '20261208000012_officials_management_system.sql',
       '20261208000013_temporary_password_reset_flow.sql',
+      '20261212000014_cleanup_temp_matches.sql',
     ]);
 
     const sql006 = fs.readFileSync(path.join(mDir, '20261206000006_phase3_operations.sql'), 'utf8');
@@ -147,6 +148,15 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
     expect(sql012).toContain('rpc_assign_umpire_to_head_umpire');
     expect(sql012).toContain('DUPLICATE_ACCOUNT');
     expect(sql012).toContain('ALTER PUBLICATION supabase_realtime ADD TABLE public.head_umpire_team_assignments');
+
+    const sql014 = fs.readFileSync(
+      path.join(mDir, '20261212000014_cleanup_temp_matches.sql'),
+      'utf8'
+    );
+    expect(sql014).toContain('TST-BDM-LIVE-01');
+    expect(sql014).toContain('M-TTN-22');
+    expect(sql014).toContain('M-BDM-90');
+    expect(sql014).toContain('ENABLE TRIGGER trg_immutable_score_events');
 
     const edgeFnPath = path.resolve('supabase/functions/admin-provision-official/index.ts');
     expect(fs.existsSync(edgeFnPath)).toBe(true);

@@ -99,8 +99,8 @@ describe('Official Championship Data Integrity', () => {
 
     expect(DEMO_MATCHES.filter((m) => m.status === 'live').length).toBeGreaterThanOrEqual(10);
     expect(DEMO_MATCHES.filter((m) => m.status === 'live' && m.isFeatured).length).toBeGreaterThanOrEqual(2);
-    expect(DEMO_MATCHES.filter((m) => m.status === 'completed').length).toBeGreaterThanOrEqual(5);
-    expect(DEMO_MATCHES.filter((m) => m.status === 'upcoming').length).toBeGreaterThanOrEqual(5);
+    expect(DEMO_MATCHES.filter((m) => m.status === 'completed').length).toBe(0);
+    expect(DEMO_MATCHES.filter((m) => m.status === 'upcoming' || m.status === 'scheduled').length).toBe(0);
 
     for (const match of DEMO_MATCHES) {
       expect(sportIds.has(match.sportId)).toBe(true);
