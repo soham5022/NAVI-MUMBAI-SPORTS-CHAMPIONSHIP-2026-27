@@ -888,6 +888,7 @@ export const useChampionshipStore = create<ChampionshipStoreState>((set, get) =>
             ...m,
             status: m.status === 'upcoming' || m.status === 'scheduled' ? 'live' : m.status,
             scoreState: newScoreState,
+            scoreVersion: (m.scoreVersion || 1) + 1,
             score: {
               ...m.score,
               summaryText: description,

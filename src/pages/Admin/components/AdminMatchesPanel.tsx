@@ -576,9 +576,7 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
                     >
                       {!match.assignedOfficialId && (
                         <option value="">
-                          {eligibleMatchOfficials.length === 0
-                            ? 'No eligible umpire'
-                            : 'Select Eligible Umpire...'}
+                          Admin Managed (Optional Umpire)
                         </option>
                       )}
                       {assignedFallbackOfficial && (
@@ -592,6 +590,11 @@ export const AdminMatchesPanel: React.FC<AdminMatchesPanelProps> = ({
                         </option>
                       ))}
                     </select>
+                    {!match.assignedOfficialId && (
+                      <div className="mt-1 text-[10px] font-mono text-amber-300 font-bold uppercase">
+                        Admin Managed
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-3">
                     <span

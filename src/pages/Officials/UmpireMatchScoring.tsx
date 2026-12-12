@@ -14,7 +14,7 @@ import {
   WifiOff,
   Award,
 } from 'lucide-react';
-import { AuthService, OfficialUser } from '../../services/auth.service';
+import { AuthService, OfficialUser, isChampionshipAdmin } from '../../services/auth.service';
 import { isLiveMode } from '../../config/app-mode';
 import { ScoringService } from '../../services/scoring.service';
 import { formatChampionshipDateTime } from '../../utils/championshipDateTime';
@@ -289,17 +289,22 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Link
-              to="/officials/dashboard"
+              to={isChampionshipAdmin(effectiveOfficial) ? '/admin?tab=score' : '/officials/dashboard'}
               className="px-3 py-2 bg-[#1A1A1A] hover:bg-[#262626] border border-[#303030] text-xs font-mono text-[#E2E2E2] flex items-center gap-1.5"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              My Matches
+              {isChampionshipAdmin(effectiveOfficial) ? 'Score Matches' : 'My Matches'}
             </Link>
             <div>
-              <div className="flex items-center gap-2 text-xs font-mono">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
                 <span className="text-[#FF0000] font-bold">{activeMatch.matchNumber}</span>
                 <span className="text-[#71717A]">•</span>
                 <span className="text-white font-bold uppercase">{sportName}</span>
+                {(!activeMatch.assignedOfficialId || activeMatch.scoringMode === 'admin_direct') && (
+                  <span className="px-2 py-0.5 text-[10px] bg-amber-950/70 border border-amber-700/70 text-amber-300 font-bold uppercase">
+                    Admin Managed
+                  </span>
+                )}
               </div>
               <div className="text-[11px] text-[#A1A1AA]">{categoryName}</div>
             </div>
@@ -319,6 +324,11 @@ export const UmpireMatchScoring: React.FC<UmpireMatchScoringProps> = ({ explicit
               <span className="capitalize text-white">{connStatus}</span>
               <span className="text-[#71717A]">({mode.toUpperCase()})</span>
             </div>
+            {isChampionshipAdmin(effectiveOfficial) && (
+              <span className="hidden md:inline px-2 py-1 bg-[#161616] border border-[#2C2C2C] text-[10px] text-[#A1A1AA]">
+                {AuthService.getDeviceSessionId()}
+              </span>
+            )}
             <span className="hidden sm:inline text-[#A1A1AA]">{effectiveOfficial.name}</span>
           </div>
         </div>

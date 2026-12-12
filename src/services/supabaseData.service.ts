@@ -167,6 +167,10 @@ const buildMatchFromRows = (
     })),
     winnerId: mRow.winner_participant_id || resultRow?.winner_participant_id || undefined,
     assignedOfficialId: assignmentRow?.official_user_id || '',
+    scoringMode:
+      mRow.scoring_mode === 'admin_direct' || !assignmentRow?.official_user_id
+        ? 'admin_direct'
+        : 'umpire',
     lastUpdated: scoreRow?.updated_at
       ? formatChampionshipTime(scoreRow.updated_at, true)
       : 'Synced',
@@ -757,7 +761,8 @@ export class SupabaseDataService {
     participant1: { id: string; name: string; clubId: string; isTeam: boolean; seed?: number };
     participant2: { id: string; name: string; clubId: string; isTeam: boolean; seed?: number };
     initialScoreState: any;
-    assignedOfficialId: string;
+    assignedOfficialId?: string;
+    scoringMode?: 'umpire' | 'admin_direct';
     bracketNodeId?: string;
     nextMatchId?: string;
     nextMatchSlot?: 1 | 2;
@@ -767,12 +772,15 @@ export class SupabaseDataService {
     matchCode: string;
     status: string;
     scheduledStart: string;
-    assignmentId: string;
-    officialUserId: string;
+    scoringMode: 'umpire' | 'admin_direct';
+    assignmentId: string | null;
+    officialUserId: string | null;
     officialName: string;
   }> {
+    const scoringMode: 'umpire' | 'admin_direct' =
+      input.scoringMode === 'admin_direct' ? 'admin_direct' : 'umpire';
     const officialUuid = this.assertOptionalUuid(input.assignedOfficialId, 'official');
-    if (!officialUuid) {
+    if (scoringMode === 'umpire' && !officialUuid) {
       throw new Error(
         'INVALID_OFFICIAL_ID: An active, eligible umpire must be selected before creating a match.'
       );
@@ -807,17 +815,24 @@ export class SupabaseDataService {
       p_p1: input.participant1,
       p_p2: input.participant2,
       p_initial_score_state: input.initialScoreState,
-      p_official_user_id: officialUuid,
+      p_official_user_id: scoringMode === 'admin_direct' ? null : officialUuid,
       p_bracket_node_id: input.bracketNodeId || null,
       p_next_match_id: nextMatchUuid,
       p_next_match_slot: input.nextMatchSlot ?? null,
       p_is_demo: false,
       p_start_now: Boolean(input.startNow),
+      p_scoring_mode: scoringMode,
     });
 
     if (error) throw new Error(error.message);
 
-    if (!data?.match_id || !data?.assignment_id || data?.official_user_id !== officialUuid) {
+    if (!data?.match_id) {
+      throw new Error('CREATION_FAILED: Match confirmation was not returned by PostgreSQL.');
+    }
+    if (
+      scoringMode === 'umpire' &&
+      (!data?.assignment_id || data?.official_user_id !== officialUuid)
+    ) {
       throw new Error(
         'ASSIGNMENT_FAILED: Match assignment confirmation was not returned by PostgreSQL.'
       );
@@ -829,9 +844,11 @@ export class SupabaseDataService {
       matchCode: data.match_code,
       status: data.status || (input.startNow ? 'live' : 'scheduled'),
       scheduledStart: data.scheduled_start || scheduledIso || new Date().toISOString(),
-      assignmentId: data.assignment_id,
-      officialUserId: data.official_user_id,
-      officialName: data.official_name || '',
+      scoringMode: data.scoring_mode === 'admin_direct' ? 'admin_direct' : scoringMode,
+      assignmentId: data.assignment_id || null,
+      officialUserId: data.official_user_id || null,
+      officialName:
+        data.official_name || (scoringMode === 'admin_direct' ? 'Admin Managed' : 'Assigned Official'),
     };
   }
 

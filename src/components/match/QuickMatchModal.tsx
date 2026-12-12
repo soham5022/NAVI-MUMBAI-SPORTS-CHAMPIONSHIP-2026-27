@@ -17,7 +17,7 @@ import {
 import { useChampionshipStore } from '../../store/useChampionshipStore';
 import { ScoringEngine } from '../../features/scoring/engine/scoring-engine';
 import { SupabaseDataService } from '../../services/supabaseData.service';
-import { AuthService, OfficialUser } from '../../services/auth.service';
+import { AuthService, OfficialUser, isChampionshipAdmin } from '../../services/auth.service';
 import { FeaturedService } from '../../services/featured.service';
 import { isLiveMode } from '../../config/app-mode';
 import { DEMO_SPORTS } from '../../data/sports';
@@ -55,6 +55,7 @@ interface CreatedMatchSummary {
   participantsLabel: string;
   assignedOfficialId: string;
   assignedUmpireName: string;
+  scoringMode: 'umpire' | 'admin_direct';
   matchDateDisplay: string;
   matchTimeDisplay: string;
   statusLabel: string;
@@ -97,6 +98,10 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
   const [currentUser, setCurrentUser] = useState<OfficialUser | null>(() =>
     AuthService.getCurrentOfficial()
   );
+  const canAdminDirect = isChampionshipAdmin(currentUser);
+  const [scoringMode, setScoringMode] = useState<'umpire' | 'admin_direct'>(() =>
+    isChampionshipAdmin(AuthService.getCurrentOfficial()) ? 'admin_direct' : 'umpire'
+  );
   const [sportId, setSportId] = useState(DEMO_SPORTS[0]?.id || 'badminton');
   const [categoryId, setCategoryId] = useState('');
   const [round, setRound] = useState('On-The-Spot Match');
@@ -121,6 +126,18 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
   useEffect(() => {
     return AuthService.subscribeAuth((next) => setCurrentUser(next));
   }, []);
+
+  useEffect(() => {
+    if (!canAdminDirect) {
+      setScoringMode('umpire');
+    }
+  }, [canAdminDirect]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setScoringMode(isChampionshipAdmin(AuthService.getCurrentOfficial()) ? 'admin_direct' : 'umpire');
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -266,17 +283,22 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
       return;
     }
 
-    if (eligibleOfficials.length === 0) {
-      setErrorMsg(
-        `No active eligible umpire is assigned to ${sportName} (${categoryName}). Assign an umpire in Officials Management first.`
-      );
-      return;
-    }
+    const effectiveScoringMode: 'umpire' | 'admin_direct' = canAdminDirect ? scoringMode : 'umpire';
 
-    const chosenOfficial = eligibleOfficials.find((o) => o.id === selectedOfficialId);
-    if (!chosenOfficial) {
-      setErrorMsg('Please select an active, eligible umpire before creating the match.');
-      return;
+    let chosenOfficial: OfficialUser | undefined;
+    if (effectiveScoringMode === 'umpire') {
+      if (eligibleOfficials.length === 0) {
+        setErrorMsg(
+          `No active eligible umpire is assigned to ${sportName} (${categoryName}). Assign an umpire in Officials Management first.`
+        );
+        return;
+      }
+
+      chosenOfficial = eligibleOfficials.find((o) => o.id === selectedOfficialId);
+      if (!chosenOfficial) {
+        setErrorMsg('Please select an active, eligible umpire before creating the match.');
+        return;
+      }
     }
 
     let scheduledUtcIso: string;
@@ -347,7 +369,8 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
             isTeam: isTeamOrDoubles,
           },
           initialScoreState,
-          assignedOfficialId: chosenOfficial.id,
+          assignedOfficialId: effectiveScoringMode === 'admin_direct' ? undefined : chosenOfficial?.id,
+          scoringMode: effectiveScoringMode,
           startNow,
         });
 
@@ -358,6 +381,10 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
         const effectiveDate = formatChampionshipDate(created.scheduledStart || scheduledUtcIso);
         const effectiveTime = formatChampionshipTime(created.scheduledStart || scheduledUtcIso, true);
         const statusLabel = created.status === 'live' ? 'Live' : 'Upcoming';
+        const displayUmpireName =
+          effectiveScoringMode === 'admin_direct'
+            ? 'Admin Managed'
+            : created.officialName || chosenOfficial?.name || 'Assigned Official';
 
         setCreatedResult({
           matchId: created.matchId,
@@ -367,18 +394,23 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
           categoryId: cat?.id || 'cat-badm-01',
           categoryName,
           participantsLabel: `${resolvedP1Name} vs ${resolvedP2Name}`,
-          assignedOfficialId: chosenOfficial.id,
-          assignedUmpireName: created.officialName || chosenOfficial.name,
+          assignedOfficialId: effectiveScoringMode === 'admin_direct' ? '' : chosenOfficial?.id || '',
+          assignedUmpireName: displayUmpireName,
+          scoringMode: effectiveScoringMode,
           matchDateDisplay: effectiveDate,
           matchTimeDisplay: effectiveTime,
           statusLabel,
           isLive: created.status === 'live',
-          assignmentId: created.assignmentId,
+          assignmentId: created.assignmentId || undefined,
         });
         onNotify(
-          created.status === 'live'
-            ? `Created & started LIVE match ${created.matchCode} assigned to ${chosenOfficial.name} in PostgreSQL.`
-            : `Scheduled match ${created.matchCode} assigned to ${chosenOfficial.name} in PostgreSQL.`,
+          effectiveScoringMode === 'admin_direct'
+            ? created.status === 'live'
+              ? `Created & started LIVE Admin Managed match ${created.matchCode} in PostgreSQL.`
+              : `Scheduled Admin Managed match ${created.matchCode} in PostgreSQL.`
+            : created.status === 'live'
+            ? `Created & started LIVE match ${created.matchCode} assigned to ${displayUmpireName} in PostgreSQL.`
+            : `Scheduled match ${created.matchCode} assigned to ${displayUmpireName} in PostgreSQL.`,
           'success'
         );
       } catch (err: any) {
@@ -405,7 +437,8 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
       status: startNow ? 'live' : 'upcoming',
       isFeatured: canFeature && startNow ? featured : false,
       featuredRank: canFeature && startNow && featured ? 1 : null,
-      assignedOfficialId: chosenOfficial.id,
+      assignedOfficialId: effectiveScoringMode === 'admin_direct' ? '' : chosenOfficial?.id || '',
+      scoringMode: effectiveScoringMode,
       participant1: {
         id: p1Id,
         name: resolvedP1Name,
@@ -437,17 +470,25 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
       categoryId: cat?.id || 'cat-gen',
       categoryName,
       participantsLabel: `${resolvedP1Name} vs ${resolvedP2Name}`,
-      assignedOfficialId: chosenOfficial.id,
-      assignedUmpireName: chosenOfficial.name,
+      assignedOfficialId: effectiveScoringMode === 'admin_direct' ? '' : chosenOfficial?.id || '',
+      assignedUmpireName:
+        effectiveScoringMode === 'admin_direct'
+          ? 'Admin Managed'
+          : chosenOfficial?.name || 'Assigned Official',
+      scoringMode: effectiveScoringMode,
       matchDateDisplay: displayDate,
       matchTimeDisplay: displayTime,
       statusLabel: startNow ? 'Live' : 'Upcoming',
       isLive: startNow,
     });
     onNotify(
-      startNow
-        ? `Started LIVE match ${matchNumber} assigned to ${chosenOfficial.name}.`
-        : `Created scheduled match ${matchNumber} assigned to ${chosenOfficial.name}.`,
+      effectiveScoringMode === 'admin_direct'
+        ? startNow
+          ? `Started LIVE Admin Managed match ${matchNumber}.`
+          : `Created scheduled Admin Managed match ${matchNumber}.`
+        : startNow
+        ? `Started LIVE match ${matchNumber} assigned to ${chosenOfficial?.name}.`
+        : `Created scheduled match ${matchNumber} assigned to ${chosenOfficial?.name}.`,
       'success'
     );
   };
@@ -493,7 +534,9 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
               <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-green-950/60 border border-green-700/60 text-green-300 text-[11px] font-mono">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>
-                  {createdResult.assignmentId
+                  {createdResult.scoringMode === 'admin_direct'
+                    ? 'Admin Managed match saved — direct multi-device scoring active'
+                    : createdResult.assignmentId
                     ? 'Umpire assignment saved atomically in PostgreSQL'
                     : 'Umpire assignment saved cleanly'}
                 </span>
@@ -821,34 +864,95 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
                 />
               </div>
 
+              {canAdminDirect && (
+                <div className="sm:col-span-2 bg-[#0A0A0A] border border-[#262626] p-2.5 space-y-2">
+                  <div className="text-[11px] font-bold uppercase text-[#A1A1AA]">
+                    Officiating &amp; Scoring Mode
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScoringMode('admin_direct');
+                        setErrorMsg(null);
+                      }}
+                      className={`py-2.5 px-3 min-h-[44px] text-left border transition-colors ${
+                        scoringMode === 'admin_direct'
+                          ? 'bg-[#FF0000]/15 border-[#FF0000] text-white'
+                          : 'bg-[#151515] border-[#2C2C2C] text-[#A1A1AA] hover:text-white'
+                      }`}
+                    >
+                      <div className="font-black uppercase text-xs">Admin Direct Scoring</div>
+                      <div className="text-[10px] font-mono text-[#A1A1AA]">
+                        No umpire required • Admin Managed
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScoringMode('umpire');
+                        setErrorMsg(null);
+                      }}
+                      className={`py-2.5 px-3 min-h-[44px] text-left border transition-colors ${
+                        scoringMode === 'umpire'
+                          ? 'bg-[#FF0000]/15 border-[#FF0000] text-white'
+                          : 'bg-[#151515] border-[#2C2C2C] text-[#A1A1AA] hover:text-white'
+                      }`}
+                    >
+                      <div className="font-black uppercase text-xs">Assign Umpire</div>
+                      <div className="text-[10px] font-mono text-[#A1A1AA]">
+                        Select eligible sport/category umpire
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="font-bold text-[#A1A1AA] uppercase block mb-1">
-                  Assign Eligible Umpire <span className="text-[#FF0000]">*</span>
+                  {canAdminDirect && scoringMode === 'admin_direct' ? (
+                    'Assigned Official'
+                  ) : (
+                    <>
+                      Assign Eligible Umpire <span className="text-[#FF0000]">*</span>
+                    </>
+                  )}
                 </label>
-                <select
-                  aria-label="Assign Eligible Umpire"
-                  value={selectedOfficialId}
-                  onChange={(e) => setOfficialId(e.target.value)}
-                  className="w-full bg-[#171717] border border-[#292929] px-3 py-2.5 text-white min-h-[44px]"
-                  required
-                >
-                  <option value="">
-                    {loadingOfficials
-                      ? 'Loading active eligible umpires...'
-                      : eligibleOfficials.length === 0
-                      ? 'No eligible active umpire for this sport/category'
-                      : '-- Select Active Eligible Umpire --'}
-                  </option>
-                  {eligibleOfficials.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name} ({o.role.replace('_', ' ').toUpperCase()})
-                    </option>
-                  ))}
-                </select>
-                {!loadingOfficials && eligibleOfficials.length === 0 && (
-                  <p className="mt-1.5 text-[11px] font-mono text-amber-300 bg-amber-950/40 border border-amber-700/50 px-2.5 py-1.5">
-                    No active eligible umpire found for this sport/category. Provision or assign an umpire in Umpire Management first.
-                  </p>
+                {canAdminDirect && scoringMode === 'admin_direct' ? (
+                  <div className="w-full bg-[#141414] border border-amber-700/50 px-3 py-2.5 min-h-[44px] flex items-center justify-between">
+                    <span className="font-bold text-amber-300 uppercase">Admin Managed</span>
+                    <span className="text-[10px] font-mono text-[#A1A1AA]">
+                      Direct Admin Multi-Device
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <select
+                      aria-label="Assign Eligible Umpire"
+                      value={selectedOfficialId}
+                      onChange={(e) => setOfficialId(e.target.value)}
+                      className="w-full bg-[#171717] border border-[#292929] px-3 py-2.5 text-white min-h-[44px]"
+                      required
+                    >
+                      <option value="">
+                        {loadingOfficials
+                          ? 'Loading active eligible umpires...'
+                          : eligibleOfficials.length === 0
+                          ? 'No eligible active umpire for this sport/category'
+                          : '-- Select Active Eligible Umpire --'}
+                      </option>
+                      {eligibleOfficials.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name} ({o.role.replace('_', ' ').toUpperCase()})
+                        </option>
+                      ))}
+                    </select>
+                    {!loadingOfficials && eligibleOfficials.length === 0 && (
+                      <p className="mt-1.5 text-[11px] font-mono text-amber-300 bg-amber-950/40 border border-amber-700/50 px-2.5 py-1.5">
+                        No active eligible umpire found for this sport/category. Provision or assign an umpire in Umpire Management first.
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -962,7 +1066,12 @@ export const QuickMatchModal: React.FC<QuickMatchModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={submitting || (!loadingOfficials && eligibleOfficials.length === 0)}
+                disabled={
+                  submitting ||
+                  ((canAdminDirect ? scoringMode : 'umpire') === 'umpire' &&
+                    !loadingOfficials &&
+                    eligibleOfficials.length === 0)
+                }
                 className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] bg-[#FF0000] hover:bg-red-700 disabled:opacity-50 text-white font-black uppercase tracking-wider"
               >
                 <PlusCircle className="w-4 h-4" />

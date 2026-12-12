@@ -4,7 +4,7 @@
 // ============================================================================
 
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   LayoutDashboard,
   Calendar,
@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   LogOut,
   PlayCircle,
+  Radio,
   Star,
   AlertTriangle,
   RefreshCw,
@@ -34,6 +35,7 @@ import { DEMO_EVENT_CATEGORIES } from '../../data/events';
 import { QuickMatchModal } from '../../components/match/QuickMatchModal';
 import { AdminFeaturedPanel } from './components/AdminFeaturedPanel';
 import { AdminMatchesPanel } from './components/AdminMatchesPanel';
+import { AdminScoreMatchesPanel } from './components/AdminScoreMatchesPanel';
 import { AdminSportsPanel } from './components/AdminSportsPanel';
 import { AdminPlayersPanel } from './components/AdminPlayersPanel';
 import { AdminUmpiresPanel } from './components/AdminUmpiresPanel';
@@ -43,6 +45,7 @@ import { classifyMatchBucket, ELIGIBLE_MATCH_OFFICIAL_ROLES } from '../../utils/
 
 type AdminTab =
   | 'overview'
+  | 'score'
   | 'featured'
   | 'matches'
   | 'sports'
@@ -53,6 +56,7 @@ type AdminTab =
 
 export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const matches = useChampionshipStore((s) => s.matches);
   const players = useChampionshipStore((s) => s.players);
   const officials = useChampionshipStore((s) => s.officials);
@@ -62,7 +66,12 @@ export const AdminDashboard: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<OfficialUser | null>(() =>
     AuthService.getCurrentOfficial()
   );
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const initialTabParam = searchParams.get('tab') as AdminTab | null;
+  const [activeTab, setActiveTab] = useState<AdminTab>(() =>
+    initialTabParam && ['overview', 'score', 'featured', 'matches', 'sports', 'participants', 'officials', 'results', 'settings'].includes(initialTabParam)
+      ? initialTabParam
+      : 'overview'
+  );
   const [adminToast, setAdminToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -195,6 +204,17 @@ export const AdminDashboard: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
+                onClick={() => {
+                  setActiveTab('score');
+                  setSearchParams({ tab: 'score' });
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] bg-[#191919] hover:bg-[#FF0000] border border-[#FF0000] text-white font-black uppercase text-xs tracking-wider transition-colors"
+              >
+                <Radio className="w-4 h-4" />
+                <span>SCORE MATCHES</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setWizardOpen(true)}
                 className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] bg-[#FF0000] hover:bg-red-700 text-white font-black uppercase text-xs tracking-wider"
               >
@@ -322,6 +342,7 @@ export const AdminDashboard: React.FC = () => {
             <nav className="bg-[#0E0E0E] border border-[#242424] p-2 space-y-1">
               {[
                 { id: 'overview', label: 'Dashboard Overview', icon: LayoutDashboard },
+                { id: 'score', label: 'Score Matches', icon: Radio },
                 { id: 'featured', label: 'Featured Live Matches', icon: Star },
                 { id: 'matches', label: 'Matches & Brackets', icon: Calendar },
                 { id: 'sports', label: `Sports & ${DEMO_EVENT_CATEGORIES.length} Categories`, icon: Trophy },
@@ -336,7 +357,10 @@ export const AdminDashboard: React.FC = () => {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveTab(item.id as AdminTab)}
+                    onClick={() => {
+                      setActiveTab(item.id as AdminTab);
+                      setSearchParams(item.id === 'overview' ? {} : { tab: item.id });
+                    }}
                     className={`w-full flex items-center gap-3 px-4 py-3 text-left text-xs sm:text-sm font-bold uppercase tracking-wide transition-colors ${
                       active
                         ? 'bg-[#FF0000] text-white'
@@ -494,6 +518,12 @@ export const AdminDashboard: React.FC = () => {
               </div>
             )}
 
+            {activeTab === 'score' && (
+              <AdminScoreMatchesPanel
+                onNotify={notify}
+                onOpenWizard={() => setWizardOpen(true)}
+              />
+            )}
             {activeTab === 'featured' && <AdminFeaturedPanel onNotify={notify} />}
             {activeTab === 'sports' && <AdminSportsPanel onNotify={notify} />}
             {activeTab === 'participants' && <AdminPlayersPanel onNotify={notify} />}

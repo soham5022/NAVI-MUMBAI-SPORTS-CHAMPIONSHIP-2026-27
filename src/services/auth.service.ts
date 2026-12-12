@@ -297,7 +297,7 @@ export class AuthService {
       } catch (err: any) {
         const msg = String(err?.message || '');
         if (/ACCOUNT_DEACTIVATED|ACCESS_DENIED/.test(msg)) {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: 'local' });
           this.lastSyncedUserId = null;
           this.setActiveOfficial(null);
           return null;
@@ -348,7 +348,7 @@ export class AuthService {
             .catch(async (err: any) => {
               const msg = String(err?.message || '');
               if (/ACCOUNT_DEACTIVATED|ACCESS_DENIED/.test(msg)) {
-                await supabase.auth.signOut();
+                await supabase.auth.signOut({ scope: 'local' });
                 this.lastSyncedUserId = null;
                 this.setActiveOfficial(null);
               }
@@ -376,7 +376,7 @@ export class AuthService {
     } catch (err: any) {
       const msg = String(err?.message || '');
       if (/ACCOUNT_DEACTIVATED|ACCESS_DENIED/.test(msg)) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: 'local' });
       }
       this.lastSyncedUserId = null;
       this.setActiveOfficial(null);
@@ -445,10 +445,39 @@ export class AuthService {
   /**
    * Signs out active official session (both Supabase Live Auth & local store)
    */
+  private static deviceSessionIdCache: string | null = null;
+
+  /** Non-secret per-device/tab session identifier for multi-device scoring audit trails. */
+  public static getDeviceSessionId(): string {
+    if (this.deviceSessionIdCache) return this.deviceSessionIdCache;
+    const storageKey = 'sportxtreme_device_session_id';
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const existing = window.localStorage.getItem(storageKey);
+        if (existing && existing.trim()) {
+          this.deviceSessionIdCache = existing.trim();
+          return this.deviceSessionIdCache;
+        }
+        const generated =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `dev-${crypto.randomUUID().slice(0, 8)}`
+            : `dev-${Math.random().toString(36).slice(2, 10)}`;
+        window.localStorage.setItem(storageKey, generated);
+        this.deviceSessionIdCache = generated;
+        return generated;
+      }
+    } catch {
+      // Ignore storage access restriction in test/private contexts
+    }
+    this.deviceSessionIdCache = `dev-${Math.random().toString(36).slice(2, 10)}`;
+    return this.deviceSessionIdCache;
+  }
+
   public static async logout(): Promise<void> {
     if (isLiveMode()) {
       const supabase = requireSupabaseClient();
-      await supabase.auth.signOut();
+      // Local scope keeps sibling Admin devices signed in when sharing one Admin login.
+      await supabase.auth.signOut({ scope: 'local' });
       this.lastSyncedUserId = null;
       this.setActiveOfficial(null);
       if (this.sessionHydrationHook) {
@@ -490,7 +519,7 @@ export class AuthService {
         }
         return official;
       } catch (profileErr) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: 'local' });
         this.lastSyncedUserId = null;
         this.setActiveOfficial(null);
         throw profileErr;

@@ -92,7 +92,7 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
     }
   });
 
-  it('verifies all 12 SQL migrations and catalog/test seeds are clean and free of fixed schema bugs', () => {
+  it('verifies all 15 SQL migrations and catalog/test seeds are clean and free of fixed schema bugs', () => {
     const mDir = path.resolve('supabase/migrations');
     const files = fs.readdirSync(mDir).sort();
     expect(files).toEqual([
@@ -110,7 +110,18 @@ describe('Supabase Mode Separation, Security & Schema Compatibility', () => {
       '20261208000012_officials_management_system.sql',
       '20261208000013_temporary_password_reset_flow.sql',
       '20261212000014_cleanup_temp_matches.sql',
+      '20261212000015_admin_direct_scoring_and_device_audit.sql',
     ]);
+
+    const sql015 = fs.readFileSync(
+      path.join(mDir, '20261212000015_admin_direct_scoring_and_device_audit.sql'),
+      'utf8'
+    );
+    expect(sql015).toContain('scoring_mode');
+    expect(sql015).toContain('admin_direct');
+    expect(sql015).toContain('device_session_id');
+    expect(sql015).toContain('Admin Managed');
+    expect(sql015).toContain('is_championship_admin');
 
     const sql006 = fs.readFileSync(path.join(mDir, '20261206000006_phase3_operations.sql'), 'utf8');
     expect(sql006).not.toContain('match_status_type');

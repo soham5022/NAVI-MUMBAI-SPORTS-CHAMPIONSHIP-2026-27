@@ -22,6 +22,25 @@ export interface ScoreExecutionResult {
 const FINALIZED_STATUSES = new Set(['completed', 'walkover', 'withdrawal', 'cancelled']);
 
 export class ScoringService {
+  private static async handleLiveRpcError(matchId: string, err: any): Promise<never> {
+    const rawMsg = String(err?.message || err || 'Live RPC failed');
+    if (/CONCURRENCY_CONFLICT|VERSION_CONFLICT|INVALID_STATE/i.test(rawMsg)) {
+      await SupabaseDataService.refreshMatchById(matchId).catch(() => {});
+      throw new Error(
+        'VERSION_CONFLICT: Another device updated this match just before your action. Authoritative live scores were refreshed — please review and retry.'
+      );
+    }
+    throw err instanceof Error ? err : new Error(rawMsg);
+  }
+
+  private static getAuditActorLabel(officialName?: string, role?: string): string {
+    const base = officialName || 'Authorized Scorer';
+    if (role === 'super_admin' || role === 'admin') {
+      return `${base} [${AuthService.getDeviceSessionId()}]`;
+    }
+    return base;
+  }
+
   public static generateIdempotencyKey(): string {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
       return crypto.randomUUID();
@@ -48,6 +67,7 @@ export class ScoringService {
 
   public static async startMatch(matchId: string): Promise<ScoreExecutionResult> {
     const idempotencyKey = this.generateIdempotencyKey();
+    const deviceSessionId = AuthService.getDeviceSessionId();
     const { official, store, match } = this.assertMatchAuthorization(matchId);
 
     if (FINALIZED_STATUSES.has(match.status)) {
@@ -59,20 +79,21 @@ export class ScoringService {
       const { data, error } = await supabase.rpc('rpc_start_match', {
         p_match_id: matchId,
         p_idempotency_key: idempotencyKey,
+        p_device_session_id: deviceSessionId,
       });
-      if (error) throw error;
+      if (error) await this.handleLiveRpcError(matchId, error);
       await SupabaseDataService.refreshMatchById(matchId);
       return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
     }
 
     store.updateMatchStatus(matchId, 'live');
     store.appendAuditLog({
-      actor: official.name,
+      actor: this.getAuditActorLabel(official.name, official.role),
       actorId: official.id,
       action: 'start_match',
       entityType: 'match',
       entityId: matchId,
-      summary: `Started match ${match.matchNumber}.`,
+      summary: `Started match ${match.matchNumber} (device ${deviceSessionId}).`,
     });
     return { success: true, scoreState: match.scoreState };
   }
@@ -95,7 +116,7 @@ export class ScoringService {
         p_reason: reason,
         p_idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) await this.handleLiveRpcError(matchId, error);
       await SupabaseDataService.refreshMatchById(matchId);
       return { success: true, scoreState: match.scoreState };
     }
@@ -118,7 +139,7 @@ export class ScoringService {
         p_match_id: matchId,
         p_idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) await this.handleLiveRpcError(matchId, error);
       await SupabaseDataService.refreshMatchById(matchId);
       return { success: true, scoreState: match.scoreState };
     }
@@ -132,18 +153,20 @@ export class ScoringService {
     actionType: string,
     participantId?: string,
     payload?: any,
-    expectedVersion: number = 1,
+    expectedVersion?: number,
     explicitIdempotencyKey?: string
   ): Promise<ScoreExecutionResult> {
     const idempotencyKey = explicitIdempotencyKey || this.generateIdempotencyKey();
+    const deviceSessionId = AuthService.getDeviceSessionId();
     const { official, store, match } = this.assertMatchAuthorization(matchId);
+    const effectiveVersion = expectedVersion ?? match.scoreVersion ?? 1;
 
     if (store.hasProcessedActionKey(idempotencyKey)) {
       return {
         success: true,
         idempotent: true,
         scoreState: match.scoreState,
-        scoreVersion: match.scoreVersion || expectedVersion,
+        scoreVersion: match.scoreVersion || effectiveVersion,
       };
     }
 
@@ -178,7 +201,7 @@ export class ScoringService {
 
     if (isLiveMode()) {
       const supabase = requireSupabaseClient();
-      const versionCheck = match.scoreVersion || expectedVersion;
+      const versionCheck = match.scoreVersion || effectiveVersion;
 
       const { data, error } = await supabase.rpc('rpc_apply_scoring_action', {
         p_match_id: matchId,
@@ -188,8 +211,9 @@ export class ScoringService {
         p_participant_id: participantId || null,
         p_idempotency_key: idempotencyKey,
         p_period: (nextState as any)?.currentPeriod || null,
+        p_device_session_id: deviceSessionId,
       });
-      if (error) throw error;
+      if (error) await this.handleLiveRpcError(matchId, error);
       store.markActionKeyProcessed(idempotencyKey);
 
       if (nextState.isComplete && nextState.winnerParticipantId) {
@@ -201,8 +225,9 @@ export class ScoringService {
           p_final_score: nextState.lastActionSummary || 'Match Completed',
           p_rankings: [],
           p_idempotency_key: completeKey,
+          p_device_session_id: deviceSessionId,
         });
-        if (compErr) throw compErr;
+        if (compErr) await this.handleLiveRpcError(matchId, compErr);
         await SupabaseDataService.bootstrapLiveChampionship();
       } else if (nextState.isComplete && nextState.resultStatus === 'draw' && !nextState.winnerParticipantId) {
         const { error: tbErr } = await supabase.rpc('rpc_record_draw_tiebreak', {
@@ -210,7 +235,7 @@ export class ScoringService {
           p_summary: nextState.lastActionSummary || 'Draw recorded — Organizer tie-break required',
           p_idempotency_key: `${idempotencyKey}_draw`,
         });
-        if (tbErr) throw tbErr;
+        if (tbErr) await this.handleLiveRpcError(matchId, tbErr);
         await SupabaseDataService.refreshMatchById(matchId);
       } else {
         await SupabaseDataService.refreshMatchById(matchId);
@@ -219,12 +244,22 @@ export class ScoringService {
       return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
     }
 
+    if (
+      typeof expectedVersion === 'number' &&
+      typeof match.scoreVersion === 'number' &&
+      match.scoreVersion !== expectedVersion
+    ) {
+      throw new Error(
+        `VERSION_CONFLICT: Another device updated ${match.matchNumber} (server v${match.scoreVersion}, your view v${expectedVersion}). Scores are up to date — review and retry.`
+      );
+    }
+
     store.markActionKeyProcessed(idempotencyKey);
     store.updateScore(
       matchId,
       nextState,
       nextState.lastActionSummary || 'Score updated',
-      official.name || 'Court Referee'
+      this.getAuditActorLabel(official.name, official.role)
     );
 
     if (nextState.isComplete && nextState.winnerParticipantId) {
@@ -244,7 +279,7 @@ export class ScoringService {
     return {
       success: true,
       scoreState: nextState,
-      scoreVersion: expectedVersion + 1,
+      scoreVersion: effectiveVersion + 1,
     };
   }
 
@@ -266,7 +301,7 @@ export class ScoringService {
         p_reason: reason,
         p_idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) await this.handleLiveRpcError(matchId, error);
       await SupabaseDataService.refreshMatchById(matchId);
       return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
     }
@@ -306,14 +341,19 @@ export class ScoringService {
         p_reason: reason,
         p_idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) await this.handleLiveRpcError(matchId, error);
       await SupabaseDataService.refreshMatchById(matchId);
       return { success: true, scoreState: data.score_state, scoreVersion: data.score_version };
     }
 
-    store.updateScore(matchId, newScoreState, `Correction: ${reason}`, `${official.name} (Audited)`);
+    store.updateScore(
+      matchId,
+      newScoreState,
+      `Correction: ${reason}`,
+      `${this.getAuditActorLabel(official.name, official.role)} (Audited)`
+    );
     store.appendAuditLog({
-      actor: official.name,
+      actor: this.getAuditActorLabel(official.name, official.role),
       actorId: official.id,
       action: 'score_corrected',
       entityType: 'match',
@@ -330,6 +370,7 @@ export class ScoringService {
     resultType: MatchResultType = 'normal'
   ): Promise<ScoreExecutionResult> {
     const idempotencyKey = this.generateIdempotencyKey();
+    const deviceSessionId = AuthService.getDeviceSessionId();
     const { official, store, match } = this.assertMatchAuthorization(matchId);
 
     if (FINALIZED_STATUSES.has(match.status) && !match.requiresTieBreakApproval) {
@@ -345,20 +386,21 @@ export class ScoringService {
         p_final_score: resultSummary,
         p_rankings: [],
         p_idempotency_key: idempotencyKey,
+        p_device_session_id: deviceSessionId,
       });
-      if (error) throw error;
+      if (error) await this.handleLiveRpcError(matchId, error);
       await SupabaseDataService.bootstrapLiveChampionship();
       return { success: true, scoreState: match.scoreState };
     }
 
     store.completeMatch(matchId, winnerId, resultSummary, resultType);
     store.appendAuditLog({
-      actor: official.name,
+      actor: this.getAuditActorLabel(official.name, official.role),
       actorId: official.id,
       action: 'complete_match',
       entityType: 'result',
       entityId: matchId,
-      summary: `Confirmed final result for ${match.matchNumber}: ${resultSummary}`,
+      summary: `Confirmed final result for ${match.matchNumber}: ${resultSummary} (device ${deviceSessionId})`,
     });
     return { success: true, scoreState: {} };
   }

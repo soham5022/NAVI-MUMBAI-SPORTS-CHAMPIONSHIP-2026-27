@@ -273,6 +273,7 @@ export interface Match {
   scoreHistory: ScoreUpdate[];
   winnerId?: string;
   assignedOfficialId: string;
+  scoringMode?: 'umpire' | 'admin_direct';
   lastUpdated: string;
   isFeatured?: boolean;
   featuredRank?: number | null;
