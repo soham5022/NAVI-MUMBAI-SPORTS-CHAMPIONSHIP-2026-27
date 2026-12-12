@@ -54,7 +54,7 @@ import {
   materializeBracketMatches,
 } from '../data/brackets';
 
-const STORAGE_KEY = 'sports_xtreme_phase2_state_v1';
+const STORAGE_KEY = 'sports_xtreme_phase2_state_v2';
 const BROADCAST_CHANNEL_NAME = 'sports_xtreme_realtime_sync';
 
 interface PersistedPhase2State {

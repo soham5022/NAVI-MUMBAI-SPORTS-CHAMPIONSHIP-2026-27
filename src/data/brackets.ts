@@ -637,7 +637,9 @@ export function buildInitialDemoBrackets(baseMatches: Match[]): {
   const mergedMatches = [
     ...baseMatches.map((m) => (matchPatchMap[m.id] ? { ...m, ...matchPatchMap[m.id] } : m)),
     ...extraMatches,
-  ];
+  ].filter(
+    (m) => m.status !== 'completed' && m.status !== 'upcoming' && m.status !== 'scheduled'
+  );
 
   return { brackets, mergedMatches };
 }
